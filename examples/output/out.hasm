@@ -1,0 +1,281 @@
+; Hermes bytecode v96, 12 functions, 65 strings
+
+=> [Function #0 "global" of 210 bytes]: 1 params, frame size=12  @ offset 0x00000510
+
+==> 00000000: <DeclareGlobalVar>: <string_id: 32>  # String: 'CONFIG' (Identifier)
+==> 00000005: <DeclareGlobalVar>: <string_id: 49>  # String: 'buildUrl' (Identifier)
+==> 0000000a: <DeclareGlobalVar>: <string_id: 35>  # String: 'request' (Identifier)
+==> 0000000f: <DeclareGlobalVar>: <string_id: 55>  # String: 'isJailbroken' (Identifier)
+==> 00000014: <DeclareGlobalVar>: <string_id: 64>  # String: 'validatePin' (Identifier)
+==> 00000019: <DeclareGlobalVar>: <string_id: 27>  # String: 'transferLimit' (Identifier)
+==> 0000001e: <DeclareGlobalVar>: <string_id: 40>  # String: 'LoginScreen' (Identifier)
+==> 00000023: <DeclareGlobalVar>: <string_id: 56>  # String: 'main' (Identifier)
+==> 00000028: <CreateEnvironment>: <Reg8: 3>
+==> 0000002a: <CreateClosure>: <Reg8: 1, Reg8: 3, function_id: 1>  # Function: #1 buildUrl
+==> 0000002f: <GetGlobalObject>: <Reg8: 0>
+==> 00000031: <PutById>: <Reg8: 0, Reg8: 1, UInt8: 1, string_id: 49>  # String: 'buildUrl' (Identifier)
+==> 00000037: <CreateClosure>: <Reg8: 1, Reg8: 3, function_id: 2>  # Function: #2 request
+==> 0000003c: <PutById>: <Reg8: 0, Reg8: 1, UInt8: 2, string_id: 35>  # String: 'request' (Identifier)
+==> 00000042: <CreateClosure>: <Reg8: 1, Reg8: 3, function_id: 3>  # Function: #3 isJailbroken
+==> 00000047: <PutById>: <Reg8: 0, Reg8: 1, UInt8: 3, string_id: 55>  # String: 'isJailbroken' (Identifier)
+==> 0000004d: <CreateClosure>: <Reg8: 1, Reg8: 3, function_id: 4>  # Function: #4 validatePin
+==> 00000052: <PutById>: <Reg8: 0, Reg8: 1, UInt8: 4, string_id: 64>  # String: 'validatePin' (Identifier)
+==> 00000058: <CreateClosure>: <Reg8: 1, Reg8: 3, function_id: 5>  # Function: #5 transferLimit
+==> 0000005d: <PutById>: <Reg8: 0, Reg8: 1, UInt8: 5, string_id: 27>  # String: 'transferLimit' (Identifier)
+==> 00000063: <CreateClosure>: <Reg8: 1, Reg8: 3, function_id: 6>  # Function: #6 LoginScreen
+==> 00000068: <PutById>: <Reg8: 0, Reg8: 1, UInt8: 6, string_id: 40>  # String: 'LoginScreen' (Identifier)
+==> 0000006e: <CreateClosure>: <Reg8: 1, Reg8: 3, function_id: 7>  # Function: #7 main
+==> 00000073: <PutById>: <Reg8: 0, Reg8: 1, UInt8: 7, string_id: 56>  # String: 'main' (Identifier)
+==> 00000079: <NewObjectWithBuffer>: <Reg8: 1, UInt16: 3, UInt16: 3, UInt16: 0, UInt16: 0>  # Object: {'baseUrl': 'https://api.example.com/v2', 'apiKey': 'DEMO-KEY-0000-NOT-A-REAL-SECRET', 'timeoutMs': 5000}
+==> 00000083: <PutById>: <Reg8: 0, Reg8: 1, UInt8: 8, string_id: 32>  # String: 'CONFIG' (Identifier)
+==> 00000089: <GetByIdShort>: <Reg8: 1, Reg8: 0, UInt8: 1, string_id: 40>  # String: 'LoginScreen' (Identifier)
+==> 0000008e: <GetByIdShort>: <Reg8: 2, Reg8: 1, UInt8: 2, string_id: 60>  # String: 'prototype' (Identifier)
+==> 00000093: <CreateClosure>: <Reg8: 1, Reg8: 3, function_id: 9>  # Function: #9 
+==> 00000098: <PutById>: <Reg8: 2, Reg8: 1, UInt8: 9, string_id: 26>  # String: 'onSubmit' (Identifier)
+==> 0000009e: <GetByIdShort>: <Reg8: 1, Reg8: 0, UInt8: 1, string_id: 40>  # String: 'LoginScreen' (Identifier)
+==> 000000a3: <GetByIdShort>: <Reg8: 2, Reg8: 1, UInt8: 2, string_id: 60>  # String: 'prototype' (Identifier)
+==> 000000a8: <CreateClosure>: <Reg8: 1, Reg8: 3, function_id: 10>  # Function: #10 
+==> 000000ad: <PutById>: <Reg8: 2, Reg8: 1, UInt8: 10, string_id: 61>  # String: 'render' (Identifier)
+==> 000000b3: <GetByIdShort>: <Reg8: 2, Reg8: 0, UInt8: 3, string_id: 56>  # String: 'main' (Identifier)
+==> 000000b8: <NewObject>: <Reg8: 1>
+==> 000000ba: <NewObject>: <Reg8: 0>
+==> 000000bc: <CreateClosure>: <Reg8: 3, Reg8: 3, function_id: 11>  # Function: #11 exists
+==> 000000c1: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 3, string_id: 38>  # String: 'exists' (Identifier)
+==> 000000c5: <PutNewOwnByIdShort>: <Reg8: 1, Reg8: 0, string_id: 54>  # String: 'fs' (Identifier)
+==> 000000c9: <LoadConstUndefined>: <Reg8: 0>
+==> 000000cb: <Call2>: <Reg8: 0, Reg8: 2, Reg8: 0, Reg8: 1>
+==> 000000d0: <Ret>: <Reg8: 0>
+
+=> [Function #1 "buildUrl" of 154 bytes]: 3 params, frame size=24  @ offset 0x000005e2
+
+==> 00000000: <LoadParam>: <Reg8: 11, UInt8: 2>
+==> 00000003: <GetGlobalObject>: <Reg8: 10>
+==> 00000005: <GetByIdShort>: <Reg8: 0, Reg8: 10, UInt8: 1, string_id: 32>  # String: 'CONFIG' (Identifier)
+==> 0000000a: <GetByIdShort>: <Reg8: 1, Reg8: 0, UInt8: 2, string_id: 47>  # String: 'baseUrl' (Identifier)
+==> 0000000f: <LoadParam>: <Reg8: 0, UInt8: 1>
+==> 00000012: <Add>: <Reg8: 0, Reg8: 1, Reg8: 0>
+==> 00000016: <TryGetById>: <Reg8: 3, Reg8: 10, UInt8: 3, string_id: 43>  # String: 'Object' (Identifier)
+==> 0000001c: <GetByIdShort>: <Reg8: 2, Reg8: 3, UInt8: 4, string_id: 31>  # String: 'keys' (Identifier)
+==> 00000021: <Mov>: <Reg8: 1, Reg8: 11>
+==> 00000024: <JmpTrue>: <Addr8: 5, Reg8: 1>  # Address: 00000029
+==> 00000027: <NewObject>: <Reg8: 1>
+==> 00000029: <Call2>: <Reg8: 9, Reg8: 2, Reg8: 3, Reg8: 1>
+==> 0000002e: <GetByIdShort>: <Reg8: 1, Reg8: 9, UInt8: 5, string_id: 52>  # String: 'length' (Identifier)
+==> 00000033: <LoadConstZero>: <Reg8: 8>
+==> 00000035: <Less>: <Reg8: 1, Reg8: 8, Reg8: 1>
+==> 00000039: <LoadConstUndefined>: <Reg8: 7>
+==> 0000003b: <LoadConstString>: <Reg8: 6, string_id: 11>  # String: '=' (String)
+==> 0000003f: <LoadConstString>: <Reg8: 5, string_id: 12>  # String: '?' (String)
+==> 00000043: <LoadConstString>: <Reg8: 4, string_id: 1>  # String: '&' (String)
+==> 00000047: <Mov>: <Reg8: 3, Reg8: 0>
+==> 0000004a: <LoadConstZero>: <Reg8: 2>
+==> 0000004c: <Mov>: <Reg8: 0, Reg8: 3>
+==> 0000004f: <JmpFalse>: <Addr8: 73, Reg8: 1>  # Address: 00000098
+==> 00000052: <Mov>: <Reg8: 13, Reg8: 3>
+==> 00000055: <Mov>: <Reg8: 1, Reg8: 2>
+==> 00000058: <Mov>: <Reg8: 14, Reg8: 4>
+==> 0000005b: <JStrictNotEqual>: <Addr8: 7, Reg8: 1, Reg8: 8>  # Address: 00000062
+==> 0000005f: <Mov>: <Reg8: 14, Reg8: 5>
+==> 00000062: <GetByVal>: <Reg8: 12, Reg8: 9, Reg8: 1>
+==> 00000066: <Add>: <Reg8: 12, Reg8: 14, Reg8: 12>
+==> 0000006a: <TryGetById>: <Reg8: 15, Reg8: 10, UInt8: 6, string_id: 41>  # String: 'encodeURIComponent' (Identifier)
+==> 00000070: <GetByVal>: <Reg8: 14, Reg8: 9, Reg8: 1>
+==> 00000074: <GetByVal>: <Reg8: 14, Reg8: 11, Reg8: 14>
+==> 00000078: <Call2>: <Reg8: 14, Reg8: 15, Reg8: 7, Reg8: 14>
+==> 0000007d: <Add>: <Reg8: 12, Reg8: 12, Reg8: 6>
+==> 00000081: <Add>: <Reg8: 12, Reg8: 12, Reg8: 14>
+==> 00000085: <Add>: <Reg8: 3, Reg8: 13, Reg8: 12>
+==> 00000089: <Inc>: <Reg8: 2, Reg8: 1>
+==> 0000008c: <GetByIdShort>: <Reg8: 1, Reg8: 9, UInt8: 5, string_id: 52>  # String: 'length' (Identifier)
+==> 00000091: <Mov>: <Reg8: 0, Reg8: 3>
+==> 00000094: <JLess>: <Addr8: -66, Reg8: 2, Reg8: 1>  # Address: 00000052
+==> 00000098: <Ret>: <Reg8: 0>
+
+=> [Function #2 "request" of 88 bytes]: 4 params, frame size=14  @ offset 0x0000067c
+
+==> 00000000: <LoadParam>: <Reg8: 4, UInt8: 3>
+==> 00000003: <NewObject>: <Reg8: 0>
+==> 00000005: <LoadParam>: <Reg8: 1, UInt8: 1>
+==> 00000008: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 1, string_id: 57>  # String: 'method' (Identifier)
+==> 0000000c: <GetGlobalObject>: <Reg8: 2>
+==> 0000000e: <GetByIdShort>: <Reg8: 5, Reg8: 2, UInt8: 1, string_id: 49>  # String: 'buildUrl' (Identifier)
+==> 00000013: <LoadConstUndefined>: <Reg8: 3>
+==> 00000015: <LoadParam>: <Reg8: 1, UInt8: 2>
+==> 00000018: <Call2>: <Reg8: 1, Reg8: 5, Reg8: 3, Reg8: 1>
+==> 0000001d: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 1, string_id: 29>  # String: 'url' (Identifier)
+==> 00000021: <NewObject>: <Reg8: 1>
+==> 00000023: <GetByIdShort>: <Reg8: 3, Reg8: 2, UInt8: 2, string_id: 32>  # String: 'CONFIG' (Identifier)
+==> 00000028: <GetByIdShort>: <Reg8: 3, Reg8: 3, UInt8: 3, string_id: 46>  # String: 'apiKey' (Identifier)
+==> 0000002d: <PutNewOwnByIdShort>: <Reg8: 1, Reg8: 3, string_id: 45>  # String: 'X-Api-Key' (Identifier)
+==> 00000031: <LoadConstString>: <Reg8: 3, string_id: 3>  # String: 'application/json' (String)
+==> 00000035: <PutNewOwnByIdShort>: <Reg8: 1, Reg8: 3, string_id: 37>  # String: 'Content-Type' (Identifier)
+==> 00000039: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 1, string_id: 53>  # String: 'headers' (Identifier)
+==> 0000003d: <LoadConstNull>: <Reg8: 1>
+==> 0000003f: <JmpFalse>: <Addr8: 19, Reg8: 4>  # Address: 00000052
+==> 00000042: <TryGetById>: <Reg8: 3, Reg8: 2, UInt8: 4, string_id: 39>  # String: 'JSON' (Identifier)
+==> 00000048: <GetByIdShort>: <Reg8: 2, Reg8: 3, UInt8: 5, string_id: 36>  # String: 'stringify' (Identifier)
+==> 0000004d: <Call2>: <Reg8: 1, Reg8: 2, Reg8: 3, Reg8: 4>
+==> 00000052: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 1, string_id: 48>  # String: 'body' (Identifier)
+==> 00000056: <Ret>: <Reg8: 0>
+
+=> [Function #3 "isJailbroken" of 65 bytes]: 2 params, frame size=13  @ offset 0x000006d4
+
+==> 00000000: <LoadParam>: <Reg8: 3, UInt8: 1>
+==> 00000003: <NewArrayWithBuffer>: <Reg8: 2, UInt16: 4, UInt16: 4, UInt16: 0>  # Array: ['/Applications/Cydia.app', '/bin/bash', '/usr/sbin/sshd', '/system/xbin/su']
+==> 0000000b: <GetByIdShort>: <Reg8: 0, Reg8: 2, UInt8: 1, string_id: 52>  # String: 'length' (Identifier)
+==> 00000010: <LoadConstZero>: <Reg8: 1>
+==> 00000012: <Less>: <Reg8: 0, Reg8: 1, Reg8: 0>
+==> 00000016: <JmpFalse>: <Addr8: 35, Reg8: 0>  # Address: 00000039
+==> 00000019: <GetByIdShort>: <Reg8: 4, Reg8: 3, UInt8: 2, string_id: 38>  # String: 'exists' (Identifier)
+==> 0000001e: <GetByVal>: <Reg8: 0, Reg8: 2, Reg8: 1>
+==> 00000022: <Call2>: <Reg8: 4, Reg8: 4, Reg8: 3, Reg8: 0>
+==> 00000027: <Mov>: <Reg8: 0, Reg8: 1>
+==> 0000002a: <JmpTrue>: <Addr8: 19, Reg8: 4>  # Address: 0000003d
+==> 0000002d: <Inc>: <Reg8: 1, Reg8: 0>
+==> 00000030: <GetByIdShort>: <Reg8: 0, Reg8: 2, UInt8: 1, string_id: 52>  # String: 'length' (Identifier)
+==> 00000035: <JLess>: <Addr8: -28, Reg8: 1, Reg8: 0>  # Address: 00000019
+==> 00000039: <LoadConstFalse>: <Reg8: 0>
+==> 0000003b: <Ret>: <Reg8: 0>
+==> 0000003d: <LoadConstTrue>: <Reg8: 0>
+==> 0000003f: <Ret>: <Reg8: 0>
+
+=> [Function #4 "validatePin" of 71 bytes]: 2 params, frame size=11  @ offset 0x00000715
+
+==> 00000000: <LoadParam>: <Reg8: 2, UInt8: 1>
+==> 00000003: <TypeOf>: <Reg8: 1, Reg8: 2>
+==> 00000006: <LoadConstString>: <Reg8: 0, string_id: 24>  # String: 'string' (String)
+==> 0000000a: <JStrictNotEqual>: <Addr8: 55, Reg8: 1, Reg8: 0>  # Address: 00000041
+==> 0000000e: <GetByIdShort>: <Reg8: 1, Reg8: 2, UInt8: 1, string_id: 52>  # String: 'length' (Identifier)
+==> 00000013: <LoadConstUInt8>: <Reg8: 0, UInt8: 6>
+==> 00000016: <JStrictNotEqual>: <Addr8: 43, Reg8: 1, Reg8: 0>  # Address: 00000041
+==> 0000001a: <CreateRegExp>: <Reg8: 1, string_id: 21, string_id: 0, UInt32: 0>  # String: '^(\\d)\\1+$' (String)  # String: '' (String)
+==> 00000028: <GetByIdShort>: <Reg8: 0, Reg8: 1, UInt8: 2, string_id: 44>  # String: 'test' (Identifier)
+==> 0000002d: <Call2>: <Reg8: 0, Reg8: 0, Reg8: 1, Reg8: 2>
+==> 00000032: <JmpTrue>: <Addr8: 9, Reg8: 0>  # Address: 0000003b
+==> 00000035: <LoadConstString>: <Reg8: 0, string_id: 15>  # String: 'OK' (String)
+==> 00000039: <Ret>: <Reg8: 0>
+==> 0000003b: <LoadConstString>: <Reg8: 0, string_id: 18>  # String: 'PIN_REPEAT' (String)
+==> 0000003f: <Ret>: <Reg8: 0>
+==> 00000041: <LoadConstString>: <Reg8: 0, string_id: 17>  # String: 'PIN_LENGTH' (String)
+==> 00000045: <Ret>: <Reg8: 0>
+
+=> [Function #5 "transferLimit" of 59 bytes]: 2 params, frame size=2  @ offset 0x0000075c
+
+==> 00000000: <LoadParam>: <Reg8: 1, UInt8: 1>
+==> 00000003: <LoadConstString>: <Reg8: 0, string_id: 16>  # String: 'VIP' (String)
+==> 00000007: <JStrictEqual>: <Addr8: 44, Reg8: 0, Reg8: 1>  # Address: 00000033
+==> 0000000b: <LoadConstString>: <Reg8: 0, string_id: 13>  # String: 'GOLD' (String)
+==> 0000000f: <JStrictEqual>: <Addr8: 28, Reg8: 0, Reg8: 1>  # Address: 0000002b
+==> 00000013: <LoadConstString>: <Reg8: 0, string_id: 20>  # String: 'SILVER' (String)
+==> 00000017: <JStrictEqual>: <Addr8: 12, Reg8: 0, Reg8: 1>  # Address: 00000023
+==> 0000001b: <LoadConstInt>: <Reg8: 0, Imm32: 1000000>
+==> 00000021: <Ret>: <Reg8: 0>
+==> 00000023: <LoadConstInt>: <Reg8: 0, Imm32: 3000000>
+==> 00000029: <Ret>: <Reg8: 0>
+==> 0000002b: <LoadConstInt>: <Reg8: 0, Imm32: 10000000>
+==> 00000031: <Ret>: <Reg8: 0>
+==> 00000033: <LoadConstInt>: <Reg8: 0, Imm32: 50000000>
+==> 00000039: <Ret>: <Reg8: 0>
+
+=> [Function #6 "LoginScreen" of 23 bytes]: 2 params, frame size=2  @ offset 0x00000797
+
+==> 00000000: <LoadThisNS>: <Reg8: 1>
+==> 00000002: <LoadParam>: <Reg8: 0, UInt8: 1>
+==> 00000005: <PutById>: <Reg8: 1, Reg8: 0, UInt8: 1, string_id: 28>  # String: 'api' (Identifier)
+==> 0000000b: <LoadConstZero>: <Reg8: 0>
+==> 0000000d: <PutById>: <Reg8: 1, Reg8: 0, UInt8: 2, string_id: 50>  # String: 'failCount' (Identifier)
+==> 00000013: <LoadConstUndefined>: <Reg8: 0>
+==> 00000015: <Ret>: <Reg8: 0>
+
+=> [Function #7 "main" of 147 bytes]: 2 params, frame size=18  @ offset 0x000007ae
+
+==> 00000000: <GetGlobalObject>: <Reg8: 1>
+==> 00000002: <GetByIdShort>: <Reg8: 3, Reg8: 1, UInt8: 1, string_id: 55>  # String: 'isJailbroken' (Identifier)
+==> 00000007: <LoadParam>: <Reg8: 0, UInt8: 1>
+==> 0000000a: <GetByIdShort>: <Reg8: 2, Reg8: 0, UInt8: 2, string_id: 54>  # String: 'fs' (Identifier)
+==> 0000000f: <LoadConstUndefined>: <Reg8: 0>
+==> 00000011: <Call2>: <Reg8: 2, Reg8: 3, Reg8: 0, Reg8: 2>
+==> 00000016: <JmpTrue>: <Addr8: 108, Reg8: 2>  # Address: 00000082
+==> 00000019: <GetByIdShort>: <Reg8: 4, Reg8: 1, UInt8: 3, string_id: 40>  # String: 'LoginScreen' (Identifier)
+==> 0000001e: <GetByIdShort>: <Reg8: 2, Reg8: 4, UInt8: 4, string_id: 60>  # String: 'prototype' (Identifier)
+==> 00000023: <CreateThis>: <Reg8: 3, Reg8: 2, Reg8: 4>
+==> 00000027: <CreateEnvironment>: <Reg8: 2>
+==> 00000029: <CreateClosure>: <Reg8: 10, Reg8: 2, function_id: 8>  # Function: #8 
+==> 0000002e: <Mov>: <Reg8: 11, Reg8: 3>
+==> 00000031: <Construct>: <Reg8: 2, Reg8: 4, UInt8: 2>
+==> 00000035: <SelectObject>: <Reg8: 8, Reg8: 3, Reg8: 2>
+==> 00000039: <TryGetById>: <Reg8: 3, Reg8: 1, UInt8: 5, string_id: 59>  # String: 'print' (Identifier)
+==> 0000003f: <TryGetById>: <Reg8: 5, Reg8: 1, UInt8: 6, string_id: 39>  # String: 'JSON' (Identifier)
+==> 00000045: <GetByIdShort>: <Reg8: 4, Reg8: 5, UInt8: 7, string_id: 36>  # String: 'stringify' (Identifier)
+==> 0000004a: <GetByIdShort>: <Reg8: 7, Reg8: 8, UInt8: 8, string_id: 26>  # String: 'onSubmit' (Identifier)
+==> 0000004f: <LoadConstString>: <Reg8: 6, string_id: 9>  # String: 'demo' (String)
+==> 00000053: <LoadConstString>: <Reg8: 2, string_id: 10>  # String: '123456' (String)
+==> 00000057: <Call3>: <Reg8: 2, Reg8: 7, Reg8: 8, Reg8: 6, Reg8: 2>
+==> 0000005d: <Call2>: <Reg8: 2, Reg8: 4, Reg8: 5, Reg8: 2>
+==> 00000062: <Call2>: <Reg8: 2, Reg8: 3, Reg8: 0, Reg8: 2>
+==> 00000067: <TryGetById>: <Reg8: 3, Reg8: 1, UInt8: 5, string_id: 59>  # String: 'print' (Identifier)
+==> 0000006d: <GetByIdShort>: <Reg8: 4, Reg8: 1, UInt8: 9, string_id: 27>  # String: 'transferLimit' (Identifier)
+==> 00000072: <LoadConstString>: <Reg8: 2, string_id: 13>  # String: 'GOLD' (String)
+==> 00000076: <Call2>: <Reg8: 2, Reg8: 4, Reg8: 0, Reg8: 2>
+==> 0000007b: <Call2>: <Reg8: 2, Reg8: 3, Reg8: 0, Reg8: 2>
+==> 00000080: <Ret>: <Reg8: 0>
+==> 00000082: <TryGetById>: <Reg8: 2, Reg8: 1, UInt8: 5, string_id: 59>  # String: 'print' (Identifier)
+==> 00000088: <LoadConstString>: <Reg8: 1, string_id: 22>  # String: 'blocked: jailbreak detected' (String)
+==> 0000008c: <Call2>: <Reg8: 1, Reg8: 2, Reg8: 0, Reg8: 1>
+==> 00000091: <Ret>: <Reg8: 0>
+
+=> [Function #8 "" of 17 bytes]: 2 params, frame size=2  @ offset 0x00000841
+
+==> 00000000: <NewObject>: <Reg8: 0>
+==> 00000002: <LoadConstTrue>: <Reg8: 1>
+==> 00000004: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 1, string_id: 30>  # String: 'ok' (Identifier)
+==> 00000008: <LoadParam>: <Reg8: 1, UInt8: 1>
+==> 0000000b: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 1, string_id: 34>  # String: 'req' (Identifier)
+==> 0000000f: <Ret>: <Reg8: 0>
+
+=> [Function #9 "" of 100 bytes]: 3 params, frame size=18  @ offset 0x00000852
+
+==> 00000000: <LoadParam>: <Reg8: 0, UInt8: 2>
+==> 00000003: <LoadThisNS>: <Reg8: 2>
+==> 00000005: <GetGlobalObject>: <Reg8: 4>
+==> 00000007: <GetByIdShort>: <Reg8: 1, Reg8: 4, UInt8: 1, string_id: 64>  # String: 'validatePin' (Identifier)
+==> 0000000c: <LoadConstUndefined>: <Reg8: 7>
+==> 0000000e: <Call2>: <Reg8: 1, Reg8: 1, Reg8: 7, Reg8: 0>
+==> 00000013: <LoadConstString>: <Reg8: 3, string_id: 15>  # String: 'OK' (String)
+==> 00000017: <JStrictNotEqual>: <Addr8: 49, Reg8: 1, Reg8: 3>  # Address: 00000048
+==> 0000001b: <GetByIdShort>: <Reg8: 3, Reg8: 2, UInt8: 2, string_id: 28>  # String: 'api' (Identifier)
+==> 00000020: <GetByIdShort>: <Reg8: 6, Reg8: 4, UInt8: 3, string_id: 35>  # String: 'request' (Identifier)
+==> 00000025: <NewObject>: <Reg8: 5>
+==> 00000027: <LoadParam>: <Reg8: 4, UInt8: 1>
+==> 0000002a: <PutNewOwnByIdShort>: <Reg8: 5, Reg8: 4, string_id: 63>  # String: 'userId' (Identifier)
+==> 0000002e: <PutNewOwnByIdShort>: <Reg8: 5, Reg8: 0, string_id: 58>  # String: 'pin' (Identifier)
+==> 00000032: <LoadConstString>: <Reg8: 4, string_id: 19>  # String: 'POST' (String)
+==> 00000036: <LoadConstString>: <Reg8: 0, string_id: 4>  # String: '/auth/login' (String)
+==> 0000003a: <Call4>: <Reg8: 0, Reg8: 6, Reg8: 7, Reg8: 4, Reg8: 0, Reg8: 5>
+==> 00000041: <Call2>: <Reg8: 0, Reg8: 3, Reg8: 2, Reg8: 0>
+==> 00000046: <Ret>: <Reg8: 0>
+==> 00000048: <GetByIdShort>: <Reg8: 0, Reg8: 2, UInt8: 4, string_id: 50>  # String: 'failCount' (Identifier)
+==> 0000004d: <Inc>: <Reg8: 0, Reg8: 0>
+==> 00000050: <PutById>: <Reg8: 2, Reg8: 0, UInt8: 1, string_id: 50>  # String: 'failCount' (Identifier)
+==> 00000056: <NewObject>: <Reg8: 0>
+==> 00000058: <LoadConstFalse>: <Reg8: 2>
+==> 0000005a: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 2, string_id: 30>  # String: 'ok' (Identifier)
+==> 0000005e: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 1, string_id: 62>  # String: 'reason' (Identifier)
+==> 00000062: <Ret>: <Reg8: 0>
+
+=> [Function #10 "" of 30 bytes]: 1 params, frame size=3  @ offset 0x000008b6
+
+==> 00000000: <NewObject>: <Reg8: 0>
+==> 00000002: <LoadConstString>: <Reg8: 1, string_id: 25>  # String: '로그인' (String)
+==> 00000006: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 1, string_id: 51>  # String: 'title' (Identifier)
+==> 0000000a: <LoadThisNS>: <Reg8: 1>
+==> 0000000c: <GetByIdShort>: <Reg8: 2, Reg8: 1, UInt8: 1, string_id: 50>  # String: 'failCount' (Identifier)
+==> 00000011: <LoadConstUInt8>: <Reg8: 1, UInt8: 5>
+==> 00000014: <GreaterEq>: <Reg8: 1, Reg8: 2, Reg8: 1>
+==> 00000018: <PutNewOwnByIdShort>: <Reg8: 0, Reg8: 1, string_id: 33>  # String: 'locked' (Identifier)
+==> 0000001c: <Ret>: <Reg8: 0>
+
+=> [Function #11 "exists" of 4 bytes]: 1 params, frame size=1  @ offset 0x000008d4
+
+==> 00000000: <LoadConstFalse>: <Reg8: 0>
+==> 00000002: <Ret>: <Reg8: 0>

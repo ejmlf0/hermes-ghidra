@@ -1,0 +1,32 @@
+# 분석 대상 번들과 산출물은 절대 커밋하지 않음
+*.bundle
+*.jsbundle
+*.hbc
+*.ghidra/
+*.hasm
+out.js
+decompiled.c
+hermes_image.bin
+hermes_ghidra.json
+
+# 생성물
+processor/Hermes/
+*.sla
+*.slaspec
+
+# Ghidra 프로젝트
+*.gpr
+*.rep/
+*.lock
+*.lock~
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 예외: 저장소에 포함하는 데모 산출물 (examples/demo_app.js 로 만든 더미)
+!examples/output/
+!examples/output/hermes_ghidra.json
+!examples/output/out.hasm
+!examples/output/decompiled.c

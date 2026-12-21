@@ -1,0 +1,213 @@
+# hermes-ghidra
+
+**English** | [한국어](README.md)
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)
+![Ghidra 11.x](https://img.shields.io/badge/Ghidra-11.x-red.svg)
+![HBC v51–v99](https://img.shields.io/badge/HBC-v51%E2%80%93v99-informational.svg)
+![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
+
+A toolchain for analyzing React Native **Hermes bytecode (HBC)** in Ghidra.
+
+![Analyzing isJailbroken](docs/images/02b_listing_isJailbroken_literal.png)
+
+- **Hermes SLEIGH processor**: disassembles opcodes into real instructions and defines p-code semantics for every opcode, so the **Ghidra decompiler** works. Supports HBC v51–v99.
+- **Converter**: parses the bundle itself (built-in disassembler `hbc.py`) and produces a Ghidra image, function metadata and a full disassembly listing. No external dependencies.
+- **Ghidra importer script**: creates functions and adds names, size/call counts, closure relations, strings, object/array literal comments and bookmarks.
+- **Decompile export**: saves pseudo-code for every function into one file.
+- **Cross-references**: defines string data and creates string, closure and call references, so Ghidra's XREFs, References To, Function Call Trees and Function Call Graph all work.
+
+> Tool messages and the detailed guides under `docs/` are currently in Korean. This page covers everything needed to get started.
+
+## Documentation (Korean)
+
+| Document | Contents |
+|---|---|
+| [Example](docs/EXAMPLE.md) | End-to-end analysis of the demo app, with screenshots |
+| [Usage guide](docs/USAGE.md) | Setup, bundle extraction, conversion, Ghidra analysis, tips, headless mode |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Common errors and fixes |
+| [Changelog](CHANGELOG.md) | |
+
+## Quick start
+
+Only the Python 3.8+ standard library is used. Nothing to install.
+
+```bash
+# 1. Check the bundle's HBC version
+python hbc.py index.android.bundle
+#    HBC 버전 : v96                      (HBC version)
+#    Ghidra   : Hermes:LE:32:v96          (language ID to pick on import)
+#    프로세서 : cd processor && python gen_hermes_sleigh.py -v 96 --ghidra <GHIDRA_HOME>
+
+# 2. Generate the processor module for that version (several: -v 89,96, all: --all)
+cd processor && python gen_hermes_sleigh.py -v 96 --ghidra <GHIDRA_HOME> && cd ..
+#    -> copy processor/Hermes to <GHIDRA_HOME>/Ghidra/Processors/Hermes and restart Ghidra
+
+# 3. Convert the bundle
+python hbcconvertghidra.py index.android.bundle
+#    -> index.android.bundle.ghidra/ contains hermes_image.bin (file to import),
+#       hermes_ghidra.json (importer input) and out.hasm (full disassembly)
+
+# 4. Ghidra
+#    Import hermes_image.bin as Raw Binary / Hermes:LE:32:v96 / Base 0x0 (answer No to auto-analysis)
+#    In CodeBrowser's Script Manager run HermesImportDisasm.java -> select hermes_ghidra.json
+#    Open Window > Decompile to read pseudo-code
+```
+
+## Screenshots
+
+![Decompiler](docs/images/12_decompiler_onSubmit.png)
+
+Listing (center) and the Ghidra decompiler (right). Decompiler output for the same function (excerpt):
+
+```c
+undefined8 F9_onSubmit(void)
+{
+  ...
+  uVar2 = LoadParam(2);
+  uVar4 = LoadThisNS();
+  uVar6 = GetGlobalObject();
+  uVar3 = GetById(uVar6,s_validatePin);
+  uVar8 = undefined();
+  uVar3 = Call2(uVar3,uVar8,uVar2);
+  uVar5 = String(s_OK);
+  cVar1 = StrictEqual(uVar3,uVar5);
+  if (cVar1 != '\0') {
+    uVar3 = GetById(uVar4,s_api);
+    uVar7 = GetById(uVar6,s_request);
+    uVar6 = NewObject();
+    uVar5 = LoadParam(1);
+    PutNewOwnById(uVar6,uVar5,s_userId);
+    PutNewOwnById(uVar6,uVar2,s_pin);
+    uVar5 = String(s_POST);
+    uVar2 = String(s__auth_login);
+    uVar2 = Call4(uVar7,uVar8,uVar5,uVar2,uVar6);
+    uVar2 = Call2(uVar3,uVar4,uVar2);
+    return uVar2;
+  }
+  uVar2 = GetById(uVar4,s_failCount);
+  uVar2 = Inc(uVar2);
+  PutById(uVar4,uVar2,s_failCount);
+  ...
+```
+
+The flow reads directly: `{userId, pin}` is sent to `/auth/login` only when `validatePin(pin) === "OK"`; otherwise `failCount` is incremented.
+Hermes operations appear as calls named after the opcode, string and function operands as `s_<name>` / `fn_F<id>_<name>`, and branches are recovered as `if`.
+Only the variable declarations and the tail are elided with `...`; the rest is verbatim. Full output: [`examples/output/decompiled.c`](examples/output/decompiled.c).
+
+| | |
+|---|---|
+| ![Jailbreak check loop](docs/images/13_decompiler_isJailbroken.png) | ![Function Graph](docs/images/04_function_graph.png) |
+| `while` loop over jailbreak-detection paths | Function Graph of the same function |
+| ![Hard-coded config](docs/images/02c_listing_global_literal.png) | ![Cross-references](docs/images/08_xrefs_onSubmit.png) |
+| API key hard-coded in a global object literal | String and call references (`offset s_/auth/login`, `=>F2_request`, function-header XREFs) |
+| ![Function Call Trees](docs/images/10_call_trees.png) | ![Function Call Graph](docs/images/11_call_graph.png) |
+| Call relations in Function Call Trees | Function Call Graph |
+
+The app shown is a dummy built from [`examples/demo_app.js`](examples/demo_app.js). Outputs from the same bundle are in [`examples/output/`](examples/output/).
+
+## Layout
+
+```
+hbcconvertghidra.py                     bundle -> Ghidra package converter
+hbc.py                                  HBC parser/disassembler (run alone to check a bundle's version)
+ghidra_scripts/HermesImportDisasm.java  Ghidra importer (disassembly + functions/comments/bookmarks/xrefs)
+ghidra_scripts/HermesExportDecomp.java  saves decompiler output for all functions to a file
+processor/gen_hermes_sleigh.py          Hermes processor module generator (instructions + p-code)
+processor/hermes_opcodes.json           per-version opcode tables (extracted from Hermes sources, MIT)
+tools/extract_opcodes.py                extracts/adds opcode tables from Hermes sources
+examples/demo_app.js                    demo app (dummy)
+examples/sample.js                      minimal test dummy
+examples/output/                        demo_app outputs (json, hasm, decompiled code)
+docs/                                   example, usage guide, troubleshooting, screenshots
+```
+
+## Requirements
+
+- Python 3.8+ (no extra packages)
+- Ghidra 11.x with JDK 21 (tested on Ghidra 11.3.2)
+
+## How it works and limitations
+
+- Operands are defined as size-specific tokens, so multi-byte values such as UInt32 and string IDs display correctly. Only `Reg8` is shown as `r0..r255`.
+- **p-code (decompiler)**
+  - Registers are 8-byte values. JS operations (`GetById`, `Add`, `Call2`, …) are user-defined p-code ops named after the opcode, which is why the output reads `GetById(obj, s_name)`.
+  - Destination registers are assigned; constants are passed as arguments. Meaningless operands such as the cache index of `*ById` are dropped.
+  - Conditional branches become `if` via a comparison (`JLess` → `Less(a,b)`, `JmpFalse` → `truthy(x)`); `Ret` returns a value.
+  - String and function IDs point into dedicated address spaces (`strs`, `fnid`) that the importer labels, so the decompiler shows `s_validatePin`, `fn_F9_onSubmit`.
+  - JS value types, closure environment variables (`LoadFromEnvironment`) and exception flow are not tracked. The goal is not to recover JavaScript syntax but to read control flow and data use quickly inside Ghidra.
+- Cross-references are computed by the converter from the disassembly and registered by the importer. String and closure references are exact; calls other than `CallDirect` are inferred.
+
+<details>
+<summary>Cross-reference kinds</summary>
+
+- **Strings (READ)**: `string_id` operand → the actual string data in string storage. Exact.
+- **Closures (DATA)**: `function_id` of `CreateClosure`-family opcodes → the created function. Exact.
+- **Calls (COMPUTED_CALL)**: `CallDirect` is exact. `Call*`/`Construct*` targets are inferred when the callee register was produced in the same function by `CreateClosure`, or by `GetById` with a property name that maps to a function. Property names come from function names and `obj.foo = function(){}` assignments; a link is made only when there are at most 3 candidates. Tracking is linear and ignores branches, so some calls may be missing or wrong.
+- String references inside object/array literal buffers and calls to built-ins (`print`, `JSON.stringify`, …) are not created.
+
+</details>
+
+- Supported versions are the 27 HBC versions between v51 and v99 that Hermes actually released. New versions are added from Hermes sources with `tools/extract_opcodes.py`; the converter and the processor share the same table.
+
+<details>
+<summary>All supported HBC versions (27)</summary>
+
+v51, 58, 59, 61, 62, 68, 69, 70, 72, 73, 76, 80, 81, 82, 83, 84, 85, 86, 87, 89, 90, 92, 95, 96, 97, 98, 99
+
+</details>
+
+## Verification
+
+- Zero disassembly or decompilation failures across 7 Hermes compiler versions and bundles of up to 8,801 functions. Conversion takes about 3 seconds.
+
+<details>
+<summary>Details</summary>
+
+- slaspecs for every version from v51 to v99 pass the Ghidra 11.3.2 sleigh compiler.
+- `examples/demo_app.js` and `examples/sample.js`, compiled with hermesc (hermes-compiler 0.17.0, HBC v96), checked in the GUI and headless:
+  - 0 disassembly failures at function entry points
+  - re-running Ghidra auto-analysis after the importer produces no errors
+- Bundles built by 7 different Hermes compilers (v76, 83, 84, 89, 96, 98, 99):
+  - functions, instructions and operands from `hbc.py` match hermes-dec 100% (hermes-dec used for cross-checking only)
+  - instruction addresses and names in Ghidra match 100%
+  - every function decompiles in the Ghidra decompiler (0 failures)
+- A synthetic bundle with 8,801 functions (328k instructions): 3-second conversion and successful decompilation of every function on v76, 89, 98 and 99. 67k string references and 25k call references created; call targets for 21 sampled functions all match the source
+- A 130 KB function and large literal buffers (overflow header format) parse and decompile
+- Opcode tables were extracted from `BytecodeList.def` at Hermes release tags; all 27 versions match hermes-dec's tables in names, numbers and operands
+
+</details>
+
+## Related tools
+
+Several Hermes analysis tools already exist. This one targets "in Ghidra, across many HBC versions, lightweight".
+
+| Tool | Form | Notes |
+|---|---|---|
+| [hermes-dec](https://github.com/P1sec/hermes-dec) | CLI (Python) | Disassembly and pseudo-JS decompilation. Not used here; `--hermes-dec-js` can optionally produce its `out.js` alongside |
+| [hbctool](https://github.com/bongtrop/hbctool) | CLI (Python) | Disassembly/reassembly (patching). Limited version support |
+| [hermes_rs](https://crates.io/crates/hermes_rs) | Rust library | Disassembly/assembly, for scripting |
+| [hermes-decomp](https://github.com/SymbioticSec/hermes-decomp) | CLI | Decompiler that recovers structured JavaScript (HBC 40–99) |
+| BN-Hermes ([thesis](https://www.politesi.polimi.it/handle/10589/206456)) | Binary Ninja plugin | 2023 Politecnico di Milano master's thesis. Lifting and decompilation. No public repository found |
+| HermesLoader (paper) | Ghidra extension | SURE '26 paper. Lifts all v96 opcodes to P-code for the Ghidra decompiler and xrefs. No public repository found |
+
+**How this differs**
+
+- **Versions**: processors (with p-code) for 27 versions from v51 to v99, generated from opcode tables extracted from Hermes sources. HermesLoader targets v96.
+- **Setup**: no Ghidra extension build (Gradle/Eclipse) and no Python packages; run a script and copy a folder.
+- **Assessment-oriented annotations and xrefs**: per-function strings, object/array literals and closure relations, plus string, closure and (partly inferred) call references.
+- **Limitation**: decompiler output shows Hermes operations as calls. If you need code close to the original JavaScript, a dedicated decompiler such as hermes-decomp is a better fit.
+
+## License
+
+[MIT](LICENSE). Free for commercial use, modification and redistribution as long as the copyright and license notice are kept.
+
+- The opcode tables (`processor/hermes_opcodes.json`) are extracted from [facebook/hermes](https://github.com/facebook/hermes) (MIT) sources.
+- HBC file-format handling (`hbc.py`) was written from scratch based on the published structure definitions in Hermes (MIT) sources. No code from [hermes-dec](https://github.com/P1sec/hermes-dec) (AGPL-3.0) is used or included.
+- See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
+
+## Notice
+
+Use only for authorized security assessments and research. Do not commit target bundles or outputs (`*.ghidra/`, `out.hasm`, `decompiled.c`, `out.js`) to a repository.
+These patterns are already in [`.gitignore`](.gitignore), so they are excluded by default when you work in a clone of this repository (only the demo outputs in `examples/output/` are exempt). Check the `.gitignore` of any fork or other repository you move them to.

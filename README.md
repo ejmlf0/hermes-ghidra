@@ -1,0 +1,213 @@
+# hermes-ghidra
+
+[English](README.en.md) | **한국어**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)
+![Ghidra 11.x](https://img.shields.io/badge/Ghidra-11.x-red.svg)
+![HBC v51–v99](https://img.shields.io/badge/HBC-v51%E2%80%93v99-informational.svg)
+![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
+
+React Native **Hermes 바이트코드(HBC)** 를 Ghidra에서 분석하기 위한 툴체인입니다.
+
+![isJailbroken 함수 분석 화면](docs/images/02b_listing_isJailbroken_literal.png)
+
+- **Hermes SLEIGH 프로세서**: opcode를 실제 명령어로 디스어셈블하고, 모든 opcode의 의미(p-code)를 정의해 **Ghidra 디컴파일러**가 동작합니다. HBC v51~v99를 지원합니다.
+- **변환기**: 번들을 직접 파싱해(자체 디스어셈블러 `hbc.py`) Ghidra용 이미지·함수 메타데이터·디스어셈블 목록을 만듭니다. 외부 의존성이 없습니다.
+- **Ghidra 임포터 스크립트**: 함수를 만들고 이름, 크기·호출 수, 클로저 관계, 문자열, 객체·배열 리터럴 주석과 북마크를 붙입니다.
+- **디컴파일 내보내기**: 전 함수의 의사 코드를 파일 하나로 저장합니다.
+- **상호참조**: 문자열 데이터를 정의하고 문자열·클로저·호출 참조를 만들어, Ghidra의 XREF, References To, Function Call Trees, Function Call Graph가 그대로 동작합니다.
+
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [예제](docs/EXAMPLE.md) | 데모 앱을 처음부터 끝까지 분석하는 과정 (스크린샷 포함) |
+| [사용 가이드](docs/USAGE.md) | 설치, 번들 추출, 변환, Ghidra 분석, 분석 요령, headless 처리 |
+| [문제 해결](docs/TROUBLESHOOTING.md) | 자주 나오는 오류와 해결 방법 |
+| [변경 이력](CHANGELOG.md) | |
+
+## 빠른 시작
+
+파이썬 3.8+ 표준 라이브러리만 씁니다. 설치할 패키지가 없습니다.
+
+```bash
+# 1. 번들의 HBC 버전 확인
+python hbc.py index.android.bundle
+#    HBC 버전 : v96
+#    Ghidra   : Hermes:LE:32:v96
+#    프로세서 : cd processor && python gen_hermes_sleigh.py -v 96 --ghidra <GHIDRA_HOME>
+
+# 2. 그 버전의 프로세서 모듈 생성 (여러 버전은 -v 89,96, 전 버전은 --all)
+cd processor && python gen_hermes_sleigh.py -v 96 --ghidra <GHIDRA_HOME> && cd ..
+#    -> processor/Hermes 폴더를 <GHIDRA_HOME>/Ghidra/Processors/Hermes 로 복사하고 Ghidra 재시작
+
+# 3. 번들 변환
+python hbcconvertghidra.py index.android.bundle
+#    -> index.android.bundle.ghidra/ 에 hermes_image.bin(임포트할 파일),
+#       hermes_ghidra.json(임포터 입력), out.hasm(전체 디스어셈블)이 생깁니다
+
+# 4. Ghidra
+#    hermes_image.bin 을 Raw Binary / Hermes:LE:32:v96 / Base 0x0 으로 임포트 (자동 분석은 No)
+#    CodeBrowser 의 Script Manager 에서 HermesImportDisasm.java 실행 -> hermes_ghidra.json 선택
+#    Window > Decompile 로 의사 코드 확인
+```
+
+자세한 절차는 [사용 가이드](docs/USAGE.md)를 보세요.
+
+## 화면
+
+![디컴파일러](docs/images/12_decompiler_onSubmit.png)
+
+Listing(가운데)과 Ghidra 디컴파일러(오른쪽). 같은 함수의 디컴파일 결과(일부)는 이렇습니다.
+
+```c
+undefined8 F9_onSubmit(void)
+{
+  ...
+  uVar2 = LoadParam(2);
+  uVar4 = LoadThisNS();
+  uVar6 = GetGlobalObject();
+  uVar3 = GetById(uVar6,s_validatePin);
+  uVar8 = undefined();
+  uVar3 = Call2(uVar3,uVar8,uVar2);
+  uVar5 = String(s_OK);
+  cVar1 = StrictEqual(uVar3,uVar5);
+  if (cVar1 != '\0') {
+    uVar3 = GetById(uVar4,s_api);
+    uVar7 = GetById(uVar6,s_request);
+    uVar6 = NewObject();
+    uVar5 = LoadParam(1);
+    PutNewOwnById(uVar6,uVar5,s_userId);
+    PutNewOwnById(uVar6,uVar2,s_pin);
+    uVar5 = String(s_POST);
+    uVar2 = String(s__auth_login);
+    uVar2 = Call4(uVar7,uVar8,uVar5,uVar2,uVar6);
+    uVar2 = Call2(uVar3,uVar4,uVar2);
+    return uVar2;
+  }
+  uVar2 = GetById(uVar4,s_failCount);
+  uVar2 = Inc(uVar2);
+  PutById(uVar4,uVar2,s_failCount);
+  ...
+```
+
+`validatePin(pin) === "OK"`일 때만 `/auth/login`으로 `{userId, pin}`을 보내고, 아니면 `failCount`를 올리는 흐름이 그대로 읽힙니다.
+Hermes 연산은 opcode 이름의 함수 호출로, 문자열·함수 오퍼랜드는 `s_이름`·`fn_F<id>_이름`으로 나오고 분기는 `if`로 복원됩니다.
+변수 선언부와 뒷부분만 `...`로 줄였고 나머지는 출력 그대로입니다. 전체는 [`examples/output/decompiled.c`](examples/output/decompiled.c)에 있습니다.
+
+| | |
+|---|---|
+| ![탈옥 탐지 루프 디컴파일](docs/images/13_decompiler_isJailbroken.png) | ![Function Graph](docs/images/04_function_graph.png) |
+| 탈옥 탐지 경로 배열을 도는 `while` 루프 | 같은 함수의 Function Graph |
+| ![하드코딩 설정값](docs/images/02c_listing_global_literal.png) | ![상호참조](docs/images/08_xrefs_onSubmit.png) |
+| 전역 객체 리터럴에 하드코딩된 API 키 | 문자열·호출 상호참조 (`offset s_/auth/login`, `=>F2_request`, 함수 머리 XREF) |
+| ![Function Call Trees](docs/images/10_call_trees.png) | ![Function Call Graph](docs/images/11_call_graph.png) |
+| Function Call Trees로 본 호출 관계 | Function Call Graph |
+
+화면 속 앱은 [`examples/demo_app.js`](examples/demo_app.js)로 만든 더미입니다. 같은 번들로 만든 산출물이 [`examples/output/`](examples/output/)에 있습니다.
+
+## 구성
+
+```
+hbcconvertghidra.py                     번들 -> Ghidra 패키지 변환기
+hbc.py                                  HBC 파서·디스어셈블러 (단독 실행 시 버전 확인)
+ghidra_scripts/HermesImportDisasm.java  Ghidra 임포터 (디스어셈블 + 함수/주석/북마크/상호참조)
+ghidra_scripts/HermesExportDecomp.java  전 함수 디컴파일 결과를 파일로 저장
+processor/gen_hermes_sleigh.py          Hermes 프로세서 모듈 생성기 (명령어 + p-code)
+processor/hermes_opcodes.json           버전별 opcode 표 (Hermes 소스에서 추출, MIT)
+tools/extract_opcodes.py                Hermes 소스에서 opcode 표를 추출·추가하는 도구
+examples/demo_app.js                    예제용 데모 앱 (더미)
+examples/sample.js                      최소 테스트용 더미
+examples/output/                        demo_app 변환 결과 (json, hasm, 디컴파일 결과)
+docs/                                   예제, 사용 가이드, 문제 해결, 스크린샷
+```
+
+## 요구 사항
+
+- Python 3.8 이상 (추가 패키지 없음)
+- Ghidra 11.x, JDK 21 (Ghidra 11.3.2에서 검증)
+
+## 동작 방식과 한계
+
+- 오퍼랜드는 크기별 토큰으로 정의해 UInt32·string_id 같은 멀티바이트 값이 정확히 표시됩니다. `Reg8`만 `r0..r255`로 표시합니다.
+- **p-code(디컴파일러)**
+  - 레지스터는 8바이트 값으로 두고, JS 연산(`GetById`, `Add`, `Call2` 등)은 opcode 이름 그대로의 사용자 정의 연산(pcodeop)으로 정의했습니다. 그래서 디컴파일 결과에 `GetById(obj, s_name)`처럼 나옵니다.
+  - 목적지 레지스터는 대입, 상수는 인자로 넘깁니다. `*ById`의 캐시 인덱스처럼 의미 없는 오퍼랜드는 뺍니다.
+  - 조건 분기는 비교 연산 결과로 `if`를 만들고(`JLess` → `Less(a,b)`, `JmpFalse` → `truthy(x)`), `Ret`은 값을 반환합니다.
+  - 문자열 id와 함수 id는 전용 주소 공간(`strs`, `fnid`)을 가리키게 하고 임포터가 그 주소에 이름을 붙여, 디컴파일러에 `s_validatePin`, `fn_F9_onSubmit`으로 보입니다.
+  - JS 값 타입, 클로저 환경 변수(`LoadFromEnvironment`), 예외 처리 흐름은 추적하지 않습니다. 원래 JS 문법으로 복원하는 도구가 아니라, Ghidra 안에서 흐름과 데이터 사용을 빠르게 읽는 용도입니다.
+- 상호참조는 변환기가 디스어셈블 결과를 분석해 만들고 임포터가 Ghidra에 등록합니다. 문자열·클로저 참조는 정확하고, `CallDirect`가 아닌 호출은 추정입니다.
+
+<details>
+<summary>상호참조 종류별 동작</summary>
+
+- **문자열 (READ)**: `string_id` 오퍼랜드 → 문자열 저장소의 실제 문자열 데이터. 정확합니다.
+- **클로저 (DATA)**: `CreateClosure` 계열의 `function_id` → 생성되는 함수. 정확합니다.
+- **호출 (COMPUTED_CALL)**: `CallDirect`는 정확합니다. `Call*`/`Construct*`는 대상 레지스터가 같은 함수 안에서 `CreateClosure`로 만들어졌거나 `GetById`로 꺼낸 속성 이름과 이어질 때 추정합니다. 속성 이름은 함수 이름과 `obj.foo = function(){}` 대입에서 수집하고, 후보가 3개 이하일 때만 연결합니다. 분기를 고려하지 않는 직선 추적이라 빠지거나 틀린 호출이 있을 수 있습니다.
+- 객체·배열 리터럴 버퍼 안의 문자열 참조와 내장 함수(`print`, `JSON.stringify` 등) 호출은 만들지 않습니다.
+
+</details>
+
+- 지원 버전은 HBC v51~v99 중 Hermes가 실제로 낸 27개입니다. 새 버전은 `tools/extract_opcodes.py`로 Hermes 소스에서 표를 추가합니다. 변환기와 프로세서가 같은 표를 씁니다.
+
+<details>
+<summary>지원 HBC 버전 전체 목록 (27개)</summary>
+
+v51, 58, 59, 61, 62, 68, 69, 70, 72, 73, 76, 80, 81, 82, 83, 84, 85, 86, 87, 89, 90, 92, 95, 96, 97, 98, 99
+
+</details>
+
+## 검증
+
+- 7개 Hermes 컴파일러 버전, 함수 8,801개짜리 번들까지 디스어셈블·디컴파일 실패 0건. 변환은 3초 정도입니다.
+
+<details>
+<summary>검증 항목 상세</summary>
+
+- v51~v99 전 버전 slaspec이 Ghidra 11.3.2 sleigh 컴파일러를 통과했습니다.
+- `examples/demo_app.js`, `examples/sample.js`를 hermesc(hermes-compiler 0.17.0, HBC v96)로 컴파일해 GUI와 headless에서 확인했습니다.
+  - 함수 시작점 디스어셈블 실패 0건
+  - 임포터 실행 후 Ghidra 자동 분석을 다시 돌려도 오류 없음
+- 서로 다른 Hermes 컴파일러 7종으로 만든 v76·83·84·89·96·98·99 번들에서
+  - 자체 디스어셈블러(`hbc.py`)의 함수·명령·오퍼랜드가 hermes-dec와 100% 일치 (교차 검증용으로만 사용)
+  - Ghidra 디스어셈블의 명령 주소·이름이 100% 일치
+  - 모든 함수가 Ghidra 디컴파일러로 디컴파일됨 (실패 0건)
+- 함수 8,801개(명령 32.8만 개)짜리 합성 번들에서 v76·89·98·99 모두 변환 3초, 전 함수 디컴파일 성공. 문자열 참조 6.7만 개, 호출 참조 2.5만 개를 만들었고, 표본 함수 21개의 호출 대상이 소스와 모두 일치
+- 13만 바이트짜리 함수와 큰 리터럴 버퍼(헤더 오버플로 형식)도 파싱·디컴파일 확인
+- opcode 표는 Hermes 릴리스 태그의 `BytecodeList.def`에서 추출했고, 27개 버전 모두 hermes-dec의 표와 이름·번호·오퍼랜드가 일치
+
+</details>
+
+## 관련 도구
+
+Hermes 분석 도구는 이미 여럿 있습니다. 이 저장소는 그중 "Ghidra에서, 여러 HBC 버전을, 가볍게"에 맞춘 도구입니다.
+
+| 도구 | 형태 | 특징 |
+|---|---|---|
+| [hermes-dec](https://github.com/P1sec/hermes-dec) | CLI (Python) | 디스어셈블·의사 JS 디컴파일. 이 저장소는 쓰지 않으며, 원하면 `--hermes-dec-js`로 `out.js`를 함께 만들 수 있습니다 |
+| [hbctool](https://github.com/bongtrop/hbctool) | CLI (Python) | 디스어셈블·재어셈블(패치). 지원 버전이 일부로 한정 |
+| [hermes_rs](https://crates.io/crates/hermes_rs) | Rust 라이브러리 | 디스어셈블·어셈블, 스크립팅용 |
+| [hermes-decomp](https://github.com/SymbioticSec/hermes-decomp) | CLI | 구조화된 JavaScript로 복원하는 디컴파일러 (HBC 40~99) |
+| BN-Hermes ([논문](https://www.politesi.polimi.it/handle/10589/206456)) | Binary Ninja 플러그인 | 2023년 Politecnico di Milano 석사 논문. 리프팅과 디컴파일. 공개 저장소는 확인하지 못했습니다 |
+| HermesLoader (논문) | Ghidra 확장 | SURE '26 논문. v96 전체 opcode를 P-code로 리프팅해 Ghidra 디컴파일러와 상호참조 지원. 공개 저장소는 확인하지 못했습니다 |
+
+**이 저장소와의 차이**
+
+- **지원 버전**: v51~v99 27개 버전의 프로세서(p-code 포함)를 Hermes 소스에서 추출한 opcode 표로 생성합니다. HermesLoader는 v96 대상입니다.
+- **설치**: Ghidra 확장 빌드(Gradle·Eclipse)도, 파이썬 패키지도 없이 스크립트 실행과 폴더 복사로 끝납니다.
+- **진단용 주석과 상호참조**: 함수마다 문자열·객체/배열 리터럴·클로저 관계를 붙이고, 문자열·클로저·호출(일부 추정) 상호참조를 만듭니다.
+- **한계**: 디컴파일 결과는 Hermes 연산을 호출 형태로 보여 주는 수준입니다. 원래 JavaScript에 가까운 코드가 필요하면 hermes-decomp 같은 전용 디컴파일러가 더 낫습니다.
+
+## 라이선스
+
+[MIT](LICENSE). 상업적 이용·수정·재배포 모두 자유이며, 저작권·라이선스 고지만 유지하면 됩니다.
+
+- opcode 표(`processor/hermes_opcodes.json`)는 [facebook/hermes](https://github.com/facebook/hermes)(MIT) 소스에서 추출했습니다.
+- HBC 파일 형식 처리(`hbc.py`)는 Hermes(MIT) 소스의 공개된 구조 정의를 바탕으로 새로 작성했습니다. [hermes-dec](https://github.com/P1sec/hermes-dec)(AGPL-3.0) 코드는 쓰지도 포함하지도 않습니다.
+- 자세한 내용은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 보세요.
+
+## 주의
+
+허가받은 보안 진단과 연구 목적으로만 사용하세요. 분석 대상의 번들과 산출물(`*.ghidra/`, `out.hasm`, `decompiled.c`, `out.js`)은 저장소에 올리지 마세요.
+이 패턴들은 [`.gitignore`](.gitignore)에 이미 들어 있어 이 저장소를 복제해 작업하면 기본으로 커밋에서 빠집니다(데모 산출물인 `examples/output/`만 예외). 포크나 다른 저장소로 옮길 때는 그쪽 `.gitignore`도 확인하세요.

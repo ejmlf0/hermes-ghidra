@@ -1,0 +1,5 @@
+# 필수 패키지 없음. 변환기(hbcconvertghidra.py, hbc.py)와 프로세서 생성기는 파이썬 표준 라이브러리만 씁니다.
+#
+# 선택: hermes-dec 의 의사 JS(out.js)도 함께 만들고 싶을 때만 따로 설치하세요 (AGPL-3.0, 별도 프로그램으로 실행).
+#   pipx install hermes-dec
+#   python hbcconvertghidra.py index.android.bundle --hermes-dec-js
