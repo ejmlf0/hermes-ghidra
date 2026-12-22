@@ -21,9 +21,25 @@ MODULE_PARAMS = {2: "req", 3: "rdef", 4: "rall", 5: "module", 6: "X", 7: "deps"}
 MODULE_PARAM_COUNT = 8              # this 와 위 인자 7개
 NATIVE_TABLES = ("NativeModules", "nativeModuleProxy")
 MODULE_PARAM_NAMES = {1: "global", 2: "require"}
+MAX_DEPENDENCIES = 10000            # 손상된 번들의 터무니없는 번호를 막는다
 MAX_NAME_DEPTH = 6                  # 호출 이름을 만들 때 거슬러 올라가는 단계
 MAX_NAME_LEN = 120
 HOLDERS = ("f", "o", "X", "module")     # 속성을 저장할 수 있는 대상
+
+
+def _dependencies(f, vals):
+    """__d 의 의존 모듈 목록. Metro 0.88 부터는 가져오는 것이 없으면 생략하거나 null 이다.
+    import() 를 쓰는 개발용 번들에서는 {0: id, 1: id, paths: {...}} 모양이다."""
+    items = []
+    if len(vals) == 1:
+        value, = vals
+        if value[0] == "a":
+            items = f.arrays.get(value[1], ())
+        elif value[0] == "o":
+            fields = f.objects.get(value[1], {})
+            count = 1 + max((int(k[1]) for k in fields if isinstance(k, tuple) and k[0] == "n" and k[1] == k[1] // 1), default=-1)
+            items = [fields.get(("n", i), ("", None)) for i in range(min(count, MAX_DEPENDENCIES))]
+    return [int(v) if k == "n" and v == v // 1 else None for k, v in items]
 
 
 def find_modules(facts, functions):
@@ -33,13 +49,12 @@ def find_modules(facts, functions):
         f = facts[fid]
         for off in sorted(f.results):
             callee, args = f.results[off]
-            if len(args) < 4 or not any(v[0] == "g" and v[2].endswith("__d") for v in callee):
+            if len(args) < 3 or not any(v[0] == "g" and v[2].endswith("__d") for v in callee):
                 continue
-            factory, number, deps = ([v[1] for v in args[i] if v[0] == k] for i, k in ((1, "f"), (2, "n"), (3, "a")))
-            if len(factory) == len(number) == len(deps) == 1 and factory[0] in functions \
+            factory, number = ([v[1] for v in args[i] if v[0] == k] for i, k in ((1, "f"), (2, "n")))
+            if len(factory) == len(number) == 1 and factory[0] in functions \
                     and functions[factory[0]].param_count == MODULE_PARAM_COUNT:
-                items = [int(v) if k == "n" and v == v // 1 else None for k, v in f.arrays.get(deps[0], ())]
-                modules.setdefault(number[0], (factory[0], items))
+                modules.setdefault(number[0], (factory[0], _dependencies(f, args[3] if len(args) > 3 else ())))
     return modules
 
 

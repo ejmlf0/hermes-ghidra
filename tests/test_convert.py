@@ -217,7 +217,7 @@ class Xref(unittest.TestCase):
             fns = {f["id"]: f for f in meta["functions"]}
             self.assertEqual([(m, deps) for m, _, deps, _ in meta["modules"]], [
                 (10, []), (11, []), (12, []), (13, []), (14, [13, 10]), (20, [11, 10, 12, 14]), (21, [20, 30]),
-                (30, [31]), (31, [32]), (32, [])])
+                (30, [31]), (31, [32]), (32, []), (40, [None, 41, 42]), (41, []), (42, []), (43, [])])
             for m, fid, _, _ in meta["modules"]:
                 self.assertEqual(fns[fid]["label"], "module_%d" % m)
             screen = next(f for f in fns.values() if f["label"] == "screen")
@@ -236,6 +236,14 @@ class Xref(unittest.TestCase):
             labels = {(f["name"], f["label"]) for f in meta["functions"]}
             self.assertLessEqual({("s", "to_sign"), ("t", "to_getter"), ("k", "to_class"), ("value", "to_expired"),
                                   ("get", "to_size"), ("load", "load"), ("", "module_11_exports"), ("", "to_proto")}, labels)
+
+    def test_metro_without_deps(self):
+        """의존 목록이 없거나 객체인 모듈도 찾고, 그 모듈의 함수로 이어진다."""
+        for meta, _ in self.each("probe_metro_v*.hbc"):
+            fns = {f["id"]: f for f in meta["functions"]}
+            f = next(f for f in fns.values() if f["label"] == "lazy_caller")
+            got = [[fns[t]["label"] for t in ts] for a, ts in meta["var_calls"] if f["offset"] <= a < f["offset"] + f["size"]]
+            self.assertEqual(sorted(got), [["module_41"], ["module_42"], ["to_bare"]])
 
     def test_call_names(self):
         """이을 함수가 없는 호출에는 부르는 대상의 이름이 붙고, 이름이 같은 자기 자신으로 잇지 않는다."""

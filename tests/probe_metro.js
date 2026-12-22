@@ -87,4 +87,9 @@ __d(function (g, r, i, a, m, e, d) {
   e.TurboModuleRegistry = { get: function (x) { return g.nativeModuleProxy[x]; } };
 }, 31, [32]);
 __d(function (g, r, i, a, m, e, d) { e.OS = "https://library.example/"; }, 32, []);
+// 40~42: 의존 목록이 배열이 아닌 등록. Metro 0.88 부터는 가져오는 것이 없으면 빼고, 개발용이면 null 을 넣는다
+__d(function (g, r, i, a, m, e, d) { e.lazy = function lazy_caller() { return r(d[1]).to_bare(r(d[2])); }; }, 40, { 0: null, 1: 41, 2: 42, paths: { 41: "x" } });
+__d(function (g, r, i, a, m, e, d) { e.to_bare = function () {}; }, 41);
+__d(function (g, r, i, a, m, e, d) { e.to_null = function () {}; }, 42, null, "null.js");
+__d(function (g, r, i, a, m, e, d) { e.named = 1; }, 43, { name: 1, nn: 2 });
 __r(21);
