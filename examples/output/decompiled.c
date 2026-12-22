@@ -39,6 +39,8 @@ undefined8 F0_global(void)
   PutById(uVar1,uVar2,s_LoginScreen);
   uVar2 = CreateClosure(uVar4,fn_F7_main);
   PutById(uVar1,uVar2,s_main);
+                    /* {'baseUrl': 'https://api.example.com/v2', 'apiKey':
+                       'DEMO-KEY-0000-NOT-A-REAL-SECRET', 'timeoutMs': 5000} */
   uVar2 = NewObjectWithBuffer(3,3,0,0);
   PutById(uVar1,uVar2,s_CONFIG);
   uVar2 = GetById(uVar1,s_LoginScreen);
@@ -192,6 +194,8 @@ undefined8 F3_isJailbroken(void)
   undefined8 uVar6;
   
   uVar5 = LoadParam(1);
+                    /* ['/Applications/Cydia.app', '/bin/bash', '/usr/sbin/sshd', '/system/xbin/su']
+                        */
   uVar4 = NewArrayWithBuffer(4,4,0);
   uVar2 = GetById(uVar4,s_length);
   uVar3 = 0;

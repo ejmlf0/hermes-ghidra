@@ -16,7 +16,7 @@ A toolchain for analyzing React Native **Hermes bytecode (HBC)** in Ghidra.
 - **Converter**: parses the bundle itself (built-in disassembler `hbc.py`) and produces a Ghidra image, function metadata and a full disassembly listing. No external dependencies.
 - **Ghidra importer script**: creates functions and adds names, size/call counts, closure relations, strings, object/array literal comments and bookmarks.
 - **Decompile export**: saves pseudo-code for every function into one file.
-- **Cross-references**: defines string data and creates string, closure and call references, so Ghidra's XREFs, References To, Function Call Trees and Function Call Graph all work.
+- **Cross-references**: defines string data and creates string, closure and call references, so Ghidra's XREFs, References To, Function Call Trees and Function Call Graph all work. Calls to functions held in an outer function's variables are resolved too.
 
 > Tool messages and the detailed guides under `docs/` are currently in Korean. This page covers everything needed to get started.
 
@@ -111,6 +111,7 @@ The app shown is a dummy built from [`examples/demo_app.js`](examples/demo_app.j
 
 ```
 hbcconvertghidra.py                     bundle -> Ghidra package converter
+xref.py                                 cross-reference analysis (tracks registers and closure variables)
 hbc.py                                  HBC parser/disassembler (run alone to check a bundle's version)
 ghidra_scripts/HermesImportDisasm.java  Ghidra importer (disassembly + functions/comments/bookmarks/xrefs)
 ghidra_scripts/HermesExportDecomp.java  saves decompiler output for all functions to a file
@@ -142,7 +143,9 @@ docs/                                   example, usage guide, troubleshooting, s
   - `try`/`catch` is an approximation. To keep `catch` blocks in the output, an `if (Exception()) goto catch` edge is added at the start of the `try` and wherever a value changes inside it. `Exception()` is not a real call; `Catch()` is the caught value.
   - Generators continue past `yield` through a `SaveGenerator()` branch. From v97 on they appear as code comparing a state number.
   - The importer (`HermesImportDisasm.java`) supplies this information. Without it, `catch` blocks and frame arguments do not appear.
-  - JS value types and closure environment variables (`LoadFromEnvironment`) are not tracked. The goal is not to recover JavaScript syntax but to read control flow and data use quickly inside Ghidra.
+  - Object and array literals get a comment with their contents right above `NewObjectWithBuffer(…)` (up to 1,000 characters; the full text is in `out.hasm`).
+  - Variables of outer functions appear as `LoadFromEnvironment(env, slot)`. Calls to a function held in one carry a `/* -> F12_name */` comment. Values other than functions are not tracked.
+  - JS value types are not tracked. The goal is not to recover JavaScript syntax but to read control flow and data use quickly inside Ghidra.
 - Cross-references are computed by the converter from the disassembly and registered by the importer. String and closure references are exact; calls other than `CallDirect` are inferred.
 
 <details>
@@ -150,7 +153,10 @@ docs/                                   example, usage guide, troubleshooting, s
 
 - **Strings (READ)**: `string_id` operand → the actual string data in string storage. Exact.
 - **Closures (DATA)**: `function_id` of `CreateClosure`-family opcodes → the created function. Exact.
-- **Calls (COMPUTED_CALL)**: `CallDirect` is exact. `Call*`/`Construct*` targets are inferred when the callee register was produced in the same function by `CreateClosure`, or by `GetById` with a property name that maps to a function. Property names come from function names and `obj.foo = function(){}` assignments; a link is made only when there are at most 3 candidates. Tracking is linear and ignores branches, so some calls may be missing or wrong.
+- **Calls (COMPUTED_CALL)**: `CallDirect` is exact. For `Call*`/`Construct*`, the converter follows branches and `try`/`catch` to find the functions the callee register can hold.
+  - Functions held in local or outer variables: every function stored in the variable is linked. A variable that holds several functions gives several targets; above 8, no link is made.
+  - Functions read from a property (`obj.foo()`): inferred by name. Names come from function names, `obj.foo = …` assignments and class methods, and a link is made only when there are at most 3 candidates, so it can point to a different function of the same name. Functions read from engine built-ins such as `Math.max` are not linked.
+  - Callbacks passed as parameters, return values of other functions, functions read from arrays and modules obtained through `require` are not linked.
 - String references inside object/array literal buffers and calls to built-ins (`print`, `JSON.stringify`, …) are not created.
 
 </details>
@@ -167,6 +173,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 ## Verification
 
 - On a bundle of react-dom, lodash and others (v96, v98, v99; 59k–81k instructions): 0 missing or misnamed instructions and 0 decompilation failures.
+- On the same bundle, 74% (v96) and 51% (v99) of calls are linked to a target function (1.5.0: 23% and 26%). On v96, 97% of the calls resolved through outer variables match the callee name in Hermes debug info; the rest include cases where the variable and the function have different names.
 - [Regression tests](tests/README.md) check that `switch`, `try`/`catch`, calls with many arguments, `delete` and generators come out right in the decompiler. Zero failures does not mean every detail is exact, so check important findings against `out.hasm`.
 
 <details>
@@ -180,7 +187,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 - Bundles built by 7 different Hermes compilers (v76, 83, 84, 89, 96, 98, 99):
   - functions, instructions and operands from `hbc.py` match hermes-dec 100% (hermes-dec used for cross-checking only)
   - every function decompiles in the Ghidra decompiler (0 failures)
-- A synthetic bundle with 8,801 functions (328k instructions): 3-second conversion and successful decompilation of every function on v76, 89, 98 and 99. 67k string references and 25k call references created; call targets for 21 sampled functions all match the source
+- A synthetic bundle with 8,801 functions (328k instructions): successful decompilation of every function on v76, 89, 98 and 99 (measured with 1.4.3). Converting a bundle of 10,555 functions (356k instructions) takes about 6 seconds
 - A 130 KB function and large literal buffers (overflow header format) parse and decompile
 - Opcode tables were extracted from `BytecodeList.def` at Hermes release tags; the 27 versions other than v60, 71, 74 and 94 also match hermes-dec's tables in names, numbers and operands
 

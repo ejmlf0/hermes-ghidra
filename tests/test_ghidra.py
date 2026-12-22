@@ -83,7 +83,7 @@ class Decompile(unittest.TestCase):
                     yield log, fns
 
     def test_import_is_complete(self):
-        for name in ("probe", "probe_gen"):
+        for name in ("probe", "probe_gen", "probe_env", "probe_class"):
             for log, fns in self.each(name):
                 fails = [int(x) for x in re.findall(r"실패[= ](\d+)", log)]
                 self.assertTrue(fails)
@@ -142,6 +142,21 @@ class Decompile(unittest.TestCase):
             # v97 부터는 {value, done} 객체 리터럴로 반환하고, 상태는 switch 나 비교로 나뉜다
             b = "\n".join(fns.values())
             self.assertTrue("s_gen_end" in b or ("Throw(" in b and "NewObjectWithBuffer(" in b), b)
+
+    def test_notes(self):
+        """리터럴 내용과 변수로 찾은 호출 대상이 디컴파일 결과의 주석으로 나온다."""
+        for _, fns in self.each("probe_env"):
+            b = re.sub(r"\s+", " ", fns["literals"])
+            self.assertRegex(b, r"/\* \{'url': 'https://api\.example\.com/\* /v1', 'key': 'DEMO-KEY', 'n': 5000\} \*/"
+                                r" \w+ = NewObjectWithBuffer\(")
+            self.assertRegex(fns["deep"], r"/\* -> F\d+_to_near \*/\s+\w+ = Call\w*\(")
+            self.assertRegex(fns["deep"], r"/\* -> F\d+_to_left \| F\d+_to_right \*/")
+
+    def test_class_home_object(self):
+        for _, fns in self.each("probe_class"):
+            m = re.search(r"(\w+) = CreateBaseClass\(\w+,fn_F\d+_Base\);\s+(\w+) = HomeObject\(\1\);", fns["global"])
+            self.assertIsNotNone(m, fns["global"])
+            self.assertRegex(fns["global"], r"DefineOwnByVal\(%s," % m.group(2))
 
 
 if __name__ == "__main__":

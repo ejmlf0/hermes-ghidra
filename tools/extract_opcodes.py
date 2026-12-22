@@ -45,6 +45,11 @@ def version_at(repo, ref):
 MEANING = {"STRING": "string_id", "FUNCTION": "function_id", "BIGINT": "bigint_id"}
 
 
+# BytecodeList.def 에 OPERAND_FUNCTION_ID 표시가 없지만 설명상 함수 번호인 오퍼랜드
+EXTRA_MEANING = {"CreateBaseClass": {3: "function_id"}, "CreateBaseClassLongIndex": {3: "function_id"},
+                 "CreateDerivedClass": {4: "function_id"}, "CreateDerivedClassLongIndex": {4: "function_id"}}
+
+
 def parse_annotations(text):
     """OPERAND_STRING_ID(name, n) 등 -> {name: {operand_index(0부터): meaning}}"""
     ann = {}
@@ -57,7 +62,7 @@ def with_meanings(ops, own, inherited):
     """[[name, types]] 에 오퍼랜드 의미를 붙인다. 그 버전에 주석이 없으면 같은 이름의 다른 버전 주석을 쓴다."""
     out = []
     for name, types in ops:
-        src = own.get(name) or inherited.get(name) or {}
+        src = own.get(name) or inherited.get(name) or EXTRA_MEANING.get(name) or {}
         mm = [src.get(i) for i in range(len(types))]
         out.append([name, types, mm] if any(mm) else [name, types])
     return out

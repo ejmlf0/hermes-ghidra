@@ -223,6 +223,10 @@ def semantics(name, ops, fields, pcodeops, meanings=None, frame_args=None, more_
         ins_ = [i for i in range(1, len(ops)) if outs.get(i, True)]
         body = " ".join("local a%d:8 = %s;" % (i, fields[i]) for i in ins_)
         body += " local d:8 = %s(%s);" % (op(name), ", ".join("a%d" % i for i in ins_))
+        if name.startswith(("CreateBaseClass", "CreateDerivedClass")):
+            return emit("%s = %s(%s); %s = %s(%s);" % (
+                fields[0], op(name.replace("LongIndex", "")), args(range(2, len(ops))),
+                fields[1], op("HomeObject"), fields[0]))
         label = {("IteratorBegin", 1): "IteratorSource", ("IteratorNext", 1): "IteratorState",
                  ("GetPNameList", 2): "PNameIndex", ("GetPNameList", 3): "PNameSize",
                  ("GetNextPName", 3): "PNameIndex"}

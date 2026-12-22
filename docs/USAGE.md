@@ -90,8 +90,8 @@ Hermes 번들인지, 몇 버전인지 확인:
 python hbc.py index.android.bundle
 # HBC 버전 : v96
 # 지원     : 예
-# 함수     : 8801
-# 문자열   : 17154
+# 함수     : 10555
+# 문자열   : 3376
 # Ghidra   : Hermes:LE:32:v96
 # 프로세서 : cd processor && python gen_hermes_sleigh.py -v 96 --ghidra <GHIDRA_HOME>
 ```
@@ -115,8 +115,8 @@ python hbcconvertghidra.py index.android.bundle
 ```
 [hbc2ghidra] HBC 버전: v96
 [hbc2ghidra] 디스어셈블 중...
-[hbc2ghidra] 함수 8801개, 명령 328812개
-[hbc2ghidra] 상호참조: 문자열 67204, 클로저 8800, 호출 24801
+[hbc2ghidra] 함수 10555개, 명령 355881개
+[hbc2ghidra] 상호참조: 문자열 25494, 클로저 10554, 호출 20436
 [hbc2ghidra] 완료 -> ...\index.android.bundle.ghidra
 ```
 
@@ -127,7 +127,7 @@ python hbcconvertghidra.py index.android.bundle
 | `-o <폴더>` | 출력 폴더 지정 (기본 `<번들>.ghidra`) |
 | `--hermes-dec-js` | (선택) [hermes-dec](https://github.com/P1sec/hermes-dec)가 따로 설치돼 있으면 그 디컴파일 결과 `out.js`도 만듭니다. 없어도 모든 기능이 동작합니다 |
 
-변환기는 번들을 직접 파싱합니다(`hbc.py`). 함수 8,801개짜리 번들 변환이 3초 정도 걸립니다.
+변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`). 함수 10,555개짜리 번들 변환이 6초 정도 걸립니다.
 
 산출물:
 
@@ -221,8 +221,9 @@ Window → **Decompile**을 열고 Listing에서 함수를 고르면 의사 코�
 - `if (Exception() != 0)`는 `try` 안에서 예외가 나면 `catch`로 간다는 표시입니다. 실제 호출이 아니고, 위치도 근사치입니다. `Catch()`는 잡힌 예외 값입니다
 - `Call(f, this, a, b, …)`, `Construct(f, this, a, …)`는 `this`와 인자를 모두 나열합니다. `this` 포함 12개를 넘으면 `Call_MoreArgs(f, 개수, …)`로 앞의 12개만 나오니 나머지는 Listing이나 `out.hasm`에서 보세요
 - 레지스터는 모두 8바이트 값(`undefined8`)으로 다룹니다. JS 값 타입은 추적하지 않습니다
-- 객체·배열 리터럴의 내용은 디컴파일 창 맨 위 주석(`literal:`)에 있습니다
-- `Call*` 결과의 실제 대상은 Listing의 `=>F2_request` 표시나 XREF로 확인하세요
+- 객체·배열 리터럴의 내용은 `NewObjectWithBuffer(…)`·`NewArrayWithBuffer(…)` 바로 위 주석에 나옵니다. 1,000자를 넘으면 잘리니 전체는 `out.hasm`에서 보세요
+- `/* -> F12_이름 */`은 바로 아래 호출이 바깥 함수의 변수에 담긴 그 함수를 부른다는 뜻입니다. `F3_a | F4_b`처럼 여러 개면 그중 하나가 불립니다
+- 그 밖의 `Call*` 대상은 Listing의 `=>F2_request` 표시나 XREF로 확인하세요
 
 모든 함수의 의사 코드를 파일 하나로 저장하려면 Script Manager에서 `HermesExportDecomp.java`를 실행하고 저장할 파일을 고릅니다.
 결과 예는 [`examples/output/decompiled.c`](../examples/output/decompiled.c)에 있습니다.

@@ -257,6 +257,26 @@ public class HermesImportDisasm extends GhidraScript {
         }
         int nf = idSpaceLabels("fnid", fl, "fn_");
         println("[+] 디컴파일러 이름: 문자열=" + ns + " 함수=" + nf);
+
+        // 6) 디컴파일 결과에도 보이는 주석: 리터럴 내용, 변수에 담긴 함수를 부르는 호출의 대상
+        int lits = 0, vars = 0;
+        if (root.has("literal_notes")) {
+            for (JsonElement e : root.getAsJsonArray("literal_notes")) {
+                monitor.checkCancelled();
+                JsonArray v = e.getAsJsonArray();
+                if (note(base, span, v.get(0).getAsLong(), v.get(1).getAsString())) lits++;
+            }
+        }
+        if (root.has("var_calls")) {
+            for (JsonElement e : root.getAsJsonArray("var_calls")) {
+                monitor.checkCancelled();
+                JsonArray v = e.getAsJsonArray();
+                List<String> to = new ArrayList<>();
+                for (JsonElement t : v.get(1).getAsJsonArray()) to.add(fl.get(t.getAsLong()));
+                if (note(base, span, v.get(0).getAsLong(), "-> " + String.join(" | ", to))) vars++;
+            }
+        }
+        println("[+] 디컴파일러 주석: 리터럴=" + lits + " 변수로 찾은 호출=" + vars);
         println("[+] 완료.");
     }
 
@@ -328,6 +348,12 @@ public class HermesImportDisasm extends GhidraScript {
         for (Address s : starts) {
             if (getInstructionAt(s) == null) new DisassembleCommand(s, body, true).applyTo(currentProgram, monitor);
         }
+    }
+
+    private boolean note(Address base, long span, long off, String text) {
+        if (off < 0 || off > span || getInstructionAt(base.add(off)) == null) return false;
+        addPreComment(base.add(off), text);
+        return true;
     }
 
     private void addPreComment(Address a, String text) {

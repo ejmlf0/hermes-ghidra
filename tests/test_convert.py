@@ -165,6 +165,52 @@ class Demo(unittest.TestCase):
                 self.assertTrue(fns["tryCatch"]["catches"])
 
 
+class Xref(unittest.TestCase):
+    """바깥 함수의 변수에 담긴 함수를 부르는 호출이 맞는 함수로 이어지는지 확인한다."""
+
+    def each(self, pattern):
+        files = sorted(glob.glob(os.path.join(HERE, "fixtures", pattern)))
+        self.assertTrue(files)
+        for p in files:
+            with self.subTest(file=os.path.basename(p)), tempfile.TemporaryDirectory() as d:
+                r = convert(p, d)
+                self.assertEqual(r.returncode, 0, r.stdout)
+                with open(os.path.join(d, "hermes_ghidra.json"), encoding="utf-8") as fp:
+                    meta = json.load(fp)
+                yield meta, {f["id"]: f["name"] for f in meta["functions"]}
+
+    def test_calls_through_outer_variables(self):
+        for meta, names in self.each("probe_env_v*.hbc"):
+            deep = next(f for f in meta["functions"] if f["name"] == "deep")
+            got = [sorted(names[t] for t in ts) for a, ts in meta["var_calls"]
+                   if deep["offset"] <= a < deep["offset"] + deep["size"]]
+            self.assertEqual(got, [["to_near"], ["to_direct"], ["to_left", "to_right"], ["to_right"],
+                                   ["to_direct"], ["to_near"], ["to_left"], ["to_right"]])
+            linked = {(a, t) for a, kind, t, _ in meta["refs"] if kind == "c"}
+            for a, ts in meta["var_calls"]:
+                self.assertLessEqual({(a, t) for t in ts}, linked)
+
+    def test_builtin_is_not_linked_to_same_name(self):
+        """Math.max 를 번들 안의 다른 max 함수로 잇지 않는다."""
+        for meta, names in self.each("probe_env_v*.hbc"):
+            self.assertNotIn("max", [names[r[2]] for r in meta["refs"] if r[1] == "c"])
+
+    def test_literal_notes(self):
+        for meta, _ in self.each("probe_env_v*.hbc"):
+            self.assertEqual([t for _, t in meta["literal_notes"]], [
+                "{'url': 'https://api.example.com/* /v1', 'key': 'DEMO-KEY', 'n': 5000}",
+                "['line1\\nline2', 'it\\'s', null, true]"])
+
+    def test_class_methods(self):
+        for meta, names in self.each("probe_class_v*.hbc"):
+            fns = {f["name"]: f for f in meta["functions"]}
+            self.assertEqual(len(fns["global"]["closures"]), len(names) - 1)
+            f = fns["to_method"]
+            got = {names[t] for a, kind, t, _ in meta["refs"]
+                   if kind == "c" and f["offset"] <= a < f["offset"] + f["size"]}
+            self.assertEqual(got, {"to_other"})
+
+
 class Processor(unittest.TestCase):
     def test_table_covers_released_versions(self):
         """Hermes 릴리스 태그에 있는 HBC 버전."""

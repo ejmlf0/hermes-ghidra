@@ -14,7 +14,7 @@ hbcconvertghidra.py - Hermes(HBC) 번들을 Ghidra 분석용 패키지로 한 �
     HermesImportDisasm.java   Ghidra 임포터 스크립트 (ghidra_scripts/ 에서 복사)
     out.js                    (선택) --hermes-dec-js 를 주고 hermes-dec 가 설치돼 있으면 그 디컴파일 결과
 
-외부 의존성 없음 (파이썬 표준 라이브러리 + 같은 폴더의 hbc.py).
+외부 의존성 없음 (파이썬 표준 라이브러리 + 같은 폴더의 hbc.py, xref.py).
 """
 import argparse
 import json
@@ -25,7 +25,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hbc import END_OPS, HBCFile, HBCError, SWITCH_OPS, has_dst  # noqa: E402
+from hbc import END_OPS, HBCFile, HBCError, SWITCH_OPS  # noqa: E402
+from xref import CLOSURE_OPS, build_refs  # noqa: E402
 
 MAGIC = bytes.fromhex("c61fbc03c103191f")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,6 +36,7 @@ IMPORTER = os.path.join(HERE, "ghidra_scripts", "HermesImportDisasm.java")
 MAX_STRINGS = 20
 MAX_LITERALS = 5
 MAX_LITERAL_LEN = 300
+MAX_LITERAL_NOTE = 1000
 
 
 def log(msg):
@@ -82,12 +84,6 @@ def run(cmd, what):
 
 
 
-CLOSURE_OPS = ("CreateClosure", "CreateGeneratorClosure", "CreateAsyncClosure", "CreateGenerator")
-PROP_LOAD_OPS = ("GetById", "TryGetById")
-PROP_STORE_OPS = ("PutById", "PutNewOwnById", "PutNewOwnNEById", "PutOwnById")
-MAX_CALL_CANDIDATES = 3
-
-
 CALL_PREFIX = ("Call", "Construct")
 
 
@@ -96,10 +92,16 @@ def esc(v, n=None):
     return v if n is None or len(v) <= n else v[:n] + "..."
 
 
+def short_literal(text):
+    """디컴파일러 주석용 리터럴. C 주석을 끝내는 문자열은 끊어 쓴다."""
+    text = text.replace("*/", "* /")
+    return text if len(text) <= MAX_LITERAL_NOTE else text[:MAX_LITERAL_NOTE] + "... (전체는 out.hasm)"
+
+
 def from_hbc(hf, hasm_path):
     """HBCFile 을 읽어 함수 메타와 명령 목록을 만들고, 디스어셈블 텍스트를 hasm_path 에 쓴다.
-    insns: [(func_meta, abs_addr, opname, [(kind, value)], has_dst)]  kind = 의미(string_id 등) 또는 오퍼랜드 형식"""
-    funcs, insns = [], []
+    반환: (함수 메타 목록, {함수 id: 명령 목록}, {주소: 리터럴 내용})"""
+    funcs, codes, literals = [], {}, {}
     names = {f.id: f.name for f in hf.functions}
     with open(hasm_path, "w", encoding="utf-8") as out:
         out.write("; Hermes bytecode v%d, %d functions, %d strings\n" %
@@ -117,6 +119,7 @@ def from_hbc(hf, hasm_path):
                 out.write("    ; ! %s\n" % e)
                 log("경고: %s" % e)
                 continue
+            codes[fn.id] = code
             try:
                 meta["catches"] = [[fn.offset + a, fn.offset + t] for a, t in hf.catch_points(fn, code)]
             except HBCError as e:
@@ -161,106 +164,13 @@ def from_hbc(hf, hasm_path):
                 lit = hf.literal_text(ins)
                 if lit:
                     notes.append("%s: %s" % lit)
+                    literals[fn.offset + ins.offset] = short_literal(lit[1])
                     if len(meta["literals"]) < MAX_LITERALS:
                         meta["literals"].append(lit[1] if len(lit[1]) <= MAX_LITERAL_LEN
                                                 else lit[1][:MAX_LITERAL_LEN] + "...")
                 out.write("==> %08x: <%s>: <%s>%s\n" % (ins.offset, ins.name, ", ".join(txt),
                                                          "".join("  # " + n for n in notes)))
-                insns.append((meta, fn.offset + ins.offset, ins.name, ops,
-                              has_dst(ins.name, [t for t, _, _ in ins.operands])))
-    return funcs, insns
-
-
-def build_refs(funcs, insns, string_names):
-    """상호참조 목록을 만든다.
-
-    반환: refs = [[from_addr, kind, target, op_index], ...]
-      kind "s": 문자열(target=string_id), "f": 클로저 생성(target=function_id),
-           "c": 호출(target=function_id, CallDirect 는 확정, 나머지는 추정)
-    """
-    by_id = {f["id"]: f for f in funcs}
-    refs = []
-
-    # 1차: 속성 이름 -> 그 이름으로 저장된 클로저 함수 id (obj.foo = function ...)
-    name_to_fids = {}
-    for f in funcs:
-        if f["name"]:
-            name_to_fids.setdefault(f["name"], set()).add(f["id"])
-    reg_closure = {}
-    last_func = None
-    for func, addr, op, ops, dst in insns:
-        if func is not last_func:
-            reg_closure, last_func = {}, func
-        regs = [v for k, v in ops if k.startswith("Reg")]
-        if op.startswith(CLOSURE_OPS):
-            fid = next((v for k, v in ops if k == "function_id"), None)
-            if regs and fid is not None:
-                reg_closure[regs[0]] = fid
-            continue
-        if op.startswith(PROP_STORE_OPS) and len(regs) >= 2:
-            sid = next((v for k, v in ops if k == "string_id"), None)
-            fid = reg_closure.get(regs[1])
-            if fid is not None and sid is not None and sid < len(string_names):
-                prop = string_names[sid]
-                name_to_fids.setdefault(prop, set()).add(fid)
-                tf = by_id.get(fid)
-                if tf is not None and prop not in tf["assigned_names"] and len(tf["assigned_names"]) < 3:
-                    tf["assigned_names"].append(prop)
-            continue
-        if regs and dst and op != "Mov":
-            reg_closure.pop(regs[0], None)
-        if op == "Mov" and len(regs) >= 2:
-            if regs[1] in reg_closure:
-                reg_closure[regs[0]] = reg_closure[regs[1]]
-            else:
-                reg_closure.pop(regs[0], None)
-
-    # 2차: 명령마다 참조 생성
-    reg_val = {}        # reg -> ("f", fid) | ("p", prop_name)
-    last_func = None
-    for func, addr, op, ops, dst in insns:
-        if func is not last_func:
-            reg_val, last_func = {}, func
-        regs = [v for k, v in ops if k.startswith("Reg")]
-        reg_idx = [i for i, (k, _) in enumerate(ops) if k.startswith("Reg")]
-        for i, (k, v) in enumerate(ops):
-            if k == "string_id" and v is not None:
-                refs.append([addr, "s", v, i])
-            elif k == "function_id" and v is not None and v in by_id:
-                refs.append([addr, "c" if op.startswith("CallDirect") else "f", v, i])
-
-        if op.startswith(CLOSURE_OPS):
-            fid = next((v for k, v in ops if k == "function_id"), None)
-            if regs and fid is not None:
-                reg_val[regs[0]] = ("f", fid)
-            continue
-        if op.startswith(PROP_LOAD_OPS) and regs:
-            sid = next((v for k, v in ops if k == "string_id"), None)
-            if sid is not None and sid < len(string_names):
-                reg_val[regs[0]] = ("p", string_names[sid])
-            else:
-                reg_val.pop(regs[0], None)
-            continue
-        if (op.startswith(("Call", "Construct")) and not op.startswith(("CallDirect", "CallBuiltin", "CallRequire"))
-                and len(regs) >= 2):
-            val = reg_val.get(regs[1])
-            targets = []
-            if val and val[0] == "f":
-                targets = [val[1]]
-            elif val and val[0] == "p":
-                cands = sorted(name_to_fids.get(val[1], ()))
-                if 0 < len(cands) <= MAX_CALL_CANDIDATES:
-                    targets = cands
-            for t in targets:
-                refs.append([addr, "c", t, reg_idx[1]])
-        if op == "Mov" and len(regs) >= 2:
-            if regs[1] in reg_val:
-                reg_val[regs[0]] = reg_val[regs[1]]
-            else:
-                reg_val.pop(regs[0], None)
-        elif regs and dst:
-            reg_val.pop(regs[0], None)
-    return refs
+    return funcs, codes, literals
 
 
 def short_str(v, n=40):
@@ -294,11 +204,11 @@ def main():
         hf = HBCFile(bundle)
     except HBCError as e:
         sys.exit("[!] %s" % e)
-    funcs, insns = from_hbc(hf, os.path.join(out, "out.hasm"))
-    log("함수 %d개, 명령 %d개" % (len(funcs), len(insns)))
+    funcs, codes, literals = from_hbc(hf, os.path.join(out, "out.hasm"))
+    log("함수 %d개, 명령 %d개" % (len(funcs), sum(len(c) for c in codes.values())))
     layout, string_names = hf.string_layout, hf.strings
 
-    refs = build_refs(funcs, insns, string_names or [])
+    refs, var_calls = build_refs(hf, funcs, codes)
     if layout is not None:
         # 빈 문자열("")은 데이터로 정의할 수 없으므로 참조도 만들지 않는다
         refs = [r for r in refs if r[1] != "s" or (r[2] < len(layout) and layout[r[2]][1] > 0)]
@@ -315,6 +225,7 @@ def main():
     meta = {"source": os.path.basename(bundle), "hbc_version": ver,
             "language_id": "Hermes:LE:32:v%d" % ver, "functions": funcs,
             "strings_table": strings_table, "refs": refs,
+            "var_calls": sorted(var_calls.items()), "literal_notes": sorted(literals.items()),
             "string_values": {str(i): short_str(v) for i, v in enumerate(string_names or [])}}
     with open(os.path.join(out, "hermes_ghidra.json"), "w", encoding="utf-8") as fp:
         json.dump(meta, fp, ensure_ascii=False)

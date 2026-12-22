@@ -11,7 +11,7 @@
 | 등급별 이체 한도 (클라이언트 하드코딩) | `transferLimit` |
 | 로그인 요청 생성 | `LoginScreen.prototype.onSubmit` (익명 함수) |
 
-화면은 모두 Ghidra 11.3.2에서 실제로 캡처했습니다. 1.5.0에서 임포터 콘솔에 추가된 `분기: switch= catch=` 줄은 화면에 없습니다.
+화면은 모두 Ghidra 11.3.2에서 실제로 캡처했습니다. 1.5.0에서 임포터 콘솔에 추가된 `분기: switch= catch=` 줄과, 1.6.0에서 디컴파일 창에 추가된 리터럴 주석은 화면에 없습니다.
 
 ---
 
@@ -197,7 +197,7 @@ EOL 주석 `-> closures: #8:anon_8`은 `main`이 8번 함수를 클로저로 만
 
 ![Function Call Graph](images/11_call_graph.png)
 
-> 호출 참조 중 `CallDirect`가 아닌 것은 추정입니다. 레지스터에 담긴 함수를 같은 함수 안에서 직선으로 추적하고,
+> 호출 참조 중 `CallDirect`가 아닌 것은 추정입니다. 레지스터와 바깥 함수의 변수에 담긴 함수를 추적하고,
 > 속성 이름(`isJailbroken`, `onSubmit`)으로 후보를 찾습니다. 내장 함수 호출(`print`, `JSON.stringify`)은 연결하지 않습니다.
 
 ## 7. 디컴파일러로 읽기
@@ -230,7 +230,7 @@ PIN 검증이 클라이언트에서만 이뤄진다는 진단 포인트입니다
 
 ![isJailbroken 디컴파일](images/13_decompiler_isJailbroken.png)
 
-경로 배열(`NewArrayWithBuffer`, 내용은 맨 위 `literal:` 주석)을 `while` 루프로 돌며 `exists`를 호출하고, 하나라도 참이면 `true`를 반환합니다.
+경로 배열(`NewArrayWithBuffer`, 내용은 바로 위 주석)을 `while` 루프로 돌며 `exists`를 호출하고, 하나라도 참이면 `true`를 반환합니다.
 후킹 지점은 이 함수의 반환값이나 `exists` 호출입니다.
 
 ### 전체 저장

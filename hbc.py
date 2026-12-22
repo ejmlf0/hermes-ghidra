@@ -36,7 +36,9 @@ NO_DST_EXACT = ("Throw", "ThrowIfUndefinedInst", "ThrowIfThisInitialized")
 # 목적지 말고도 결과를 쓰는 레지스터 오퍼랜드 번호. 값: (오퍼랜드 번호, 이전 값도 읽는지)
 EXTRA_WRITES = {"ResumeGenerator": ((1, False),),
                 "IteratorBegin": ((1, True),), "IteratorNext": ((1, True),),
-                "GetPNameList": ((2, False), (3, False)), "GetNextPName": ((3, True),)}
+                "GetPNameList": ((2, False), (3, False)), "GetNextPName": ((3, True),),
+                "CreateBaseClass": ((1, False),), "CreateBaseClassLongIndex": ((1, False),),
+                "CreateDerivedClass": ((1, False),), "CreateDerivedClassLongIndex": ((1, False),)}
 IN_OUT_DST = ("ReifyArguments",)
 # 인자를 오퍼랜드가 아니라 프레임 끝 레지스터로 넘기는 호출 -> 인자 개수(this 포함) 오퍼랜드 번호
 FRAME_CALLS = {"Call": 2, "CallLong": 2, "Construct": 2, "ConstructLong": 2,
@@ -443,7 +445,8 @@ class HBCFile:
         k, val = item
         if k == "s":
             s = self.strings[val] if val < len(self.strings) else "?"
-            return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
+            return "'" + (s.replace("\\", "\\\\").replace("'", "\\'")
+                          .replace("\n", "\\n").replace("\r", "\\r")) + "'"
         if k == "n":
             return str(int(val)) if isinstance(val, float) and val.is_integer() and abs(val) < 1e15 else repr(val)
         return {"u": "undefined", "z": "null"}.get(k, "true" if val else "false")
