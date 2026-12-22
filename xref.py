@@ -17,13 +17,16 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
     ("o", 오프셋) ("a", 오프셋) 그 명령이 만든 객체, 배열
     ("P", 번호)                 이 함수가 받은 인자 (0 = this)
     ("s", 문자열 id) ("n", 수)  상수
-    ("b", 이름)                 Object 의 내장 함수
+    ("b", 이름)                 엔진 내장 함수 ("Object.defineProperty")
+    ("G",)                      전역 객체
     ("e", 기준, 단계)           환경. 기준에서 부모로 단계만큼 올라간 것.
                                 기준: None = 이 함수를 만든 환경, 정수 = 그 오프셋의 명령이 만든 환경,
                                       ("f"·"l" 값) = 그 함수를 만든 환경
     ("l", 환경 값, 슬롯)        환경 슬롯에서 읽은 값
 """
-from flow import Flow, find_modules
+from collections import namedtuple
+
+from flow import Flow, find_entry, find_modules
 from hbc import END_OPS, EXTRA_WRITES, HBCError, SWITCH_OPS, has_dst
 
 CLOSURE_OPS = ("CreateClosure", "CreateGeneratorClosure", "CreateAsyncClosure", "CreateGenerator",
@@ -105,6 +108,8 @@ def _step(ins, state, hf, this_reg, facts):
             facts.es_module = True
     elif name in ("LoadConstUInt8", "LoadConstInt", "LoadConstZero"):
         new = frozenset([("n", ops[1][1] if len(ops) > 1 else 0)])
+    elif name == "GetGlobalObject":
+        new = frozenset([("G",)])
     elif name in ("LoadParam", "LoadParamLong"):
         new = frozenset([("P", ops[1][1])])
     elif name.startswith(PROP_LOAD_OPS):
@@ -197,8 +202,10 @@ def _step(ins, state, hf, this_reg, facts):
 
 def _load(base, prop, offset):
     """base 의 속성 prop 을 읽은 값. 엔진 내장 객체에서 꺼낸 것은 따라가지 않는다."""
-    if prop != "prototype" and any(v[0] == "g" and v[2] in BUILTIN_OBJECTS for v in base):
-        return frozenset([("b", prop)]) if prop == "defineProperty" else EMPTY
+    if prop != "prototype":
+        builtin = [v[2] for v in base if v[0] == "g" and v[2] in BUILTIN_OBJECTS]
+        if builtin:
+            return frozenset([("b", "%s.%s" % (min(builtin), prop))])
     return frozenset([("g", offset, prop)])
 
 
@@ -361,16 +368,23 @@ def pick_label(func, method_name, module_ids, export_name):
     return name
 
 
+Xrefs = namedtuple("Xrefs", "refs var_calls call_names modules exports native helpers entry")
+
+
 def build_refs(hf, funcs, codes):
     """상호참조 목록을 만든다. funcs: 함수 메타 목록, codes: {함수 id: 명령 목록}
     funcs 의 assigned_names 와 label 을 채운다.
 
-    반환: (refs, var_calls, modules)
+    반환: Xrefs
       refs = [[from_addr, kind, target, op_index], ...]
         kind "s": 문자열(target=string_id), "f": 클로저 생성(target=function_id),
              "c": 호출(target=function_id)
       var_calls = {from_addr: [function_id, ...]}  변수·속성·모듈을 따라가 찾은 호출 대상
+      call_names = {from_addr: 이름}  var_calls 에 없는 호출이 부르는 것 (JSON.stringify, NativeModules.X.y)
       modules = {모듈 id: (factory 함수 id, [의존 모듈 id 또는 None])}
+      exports = {모듈 id: [내보낸 이름]}
+      native = {함수 id: [쓰는 네이티브 모듈 이름]}
+      helpers = Babel 도우미 모듈 id 들, entry = 앱을 시작하는 모듈 id
     """
     by_id = {f["id"]: f for f in funcs}
     fns = {f.id: f for f in hf.functions}
@@ -414,7 +428,7 @@ def build_refs(hf, funcs, codes):
         f["label"] = pick_label(f, methods.get(f["id"]), flow.module_ids.get(f["id"]),
                                 export_names.get(f["id"]))
 
-    refs, var_calls, seen = [], {}, set()
+    refs, var_calls, call_names, seen = [], {}, {}, set()
 
     def add(*ref):
         if ref not in seen:                     # 바이트코드를 공유하는 함수들은 같은 참조를 만든다
@@ -442,10 +456,16 @@ def build_refs(hf, funcs, codes):
             if not exact:
                 guess = {t for v in res.values(fid, vals) if v[0] == "g" and v[2] not in NOT_GUESSED
                          for t in name_to_fids.get(v[2], ())}
+                # function foo() { native.foo(); } 처럼 감싸는 함수가 자기 자신으로 이어지는 것을 막는다
+                guess = {t for t in guess if fns[t].offset != fns[fid].offset}
+                text = flow.call_name(fid, vals)
+                if text:
+                    call_names.setdefault(addr, text)
             op_index = [i for i, (t, _, _) in enumerate(ins.operands) if t.startswith("Reg")][1]
             for t in sorted(exact or (guess if len(guess) <= MAX_CALL_CANDIDATES else ())):
                 add(addr, "c", t, op_index)
             if exact and any(v[0] != "f" for v in vals):
                 old = var_calls.setdefault(addr, [])
                 old.extend(t for t in sorted(exact) if t not in old)
-    return refs, var_calls, modules
+    return Xrefs(refs, var_calls, call_names, modules, {m: flow.exports(m) for m in modules},
+                 flow.native_users(), flow.babel_helpers(), find_entry(facts, modules))

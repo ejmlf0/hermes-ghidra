@@ -127,7 +127,7 @@ python hbcconvertghidra.py index.android.bundle
 | `-o <폴더>` | 출력 폴더 지정 (기본 `<번들>.ghidra`) |
 | `--hermes-dec-js` | (선택) [hermes-dec](https://github.com/P1sec/hermes-dec)가 따로 설치돼 있으면 그 디컴파일 결과 `out.js`도 만듭니다. 없어도 모든 기능이 동작합니다 |
 
-변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`, `flow.py`). 함수 6,282개짜리 React Native 앱 번들 변환이 6초 정도 걸립니다.
+변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`, `flow.py`, `modules.py`). 함수 6,282개짜리 React Native 앱 번들 변환이 6초 정도 걸립니다.
 
 산출물:
 
@@ -136,7 +136,19 @@ python hbcconvertghidra.py index.android.bundle
 | `hermes_image.bin` | Ghidra에 임포트할 파일 |
 | `hermes_ghidra.json` | 임포터가 읽는 함수 메타데이터 |
 | `out.hasm` | 전체 디스어셈블. 문자열·함수·리터럴 주석 포함. grep 검색용 |
+| `modules.tsv` | React Native 모듈 목록. 엑셀이나 텍스트 편집기로 엽니다 (모듈로 나뉜 번들만) |
 | `HermesImportDisasm.java` | 임포터 스크립트 사본 |
+
+**앱 코드부터 보기**: React Native 앱은 모듈 대부분이 라이브러리입니다. `modules.tsv`를 열면 앱 코드로 보이는 모듈(`앱 후보`)이 맨 위에 있고, 줄마다 내보낸 이름, 쓰는 네이티브 모듈, 주요 문자열(URL과 경로 먼저)이 나옵니다.
+
+```
+구분     모듈  함수    단계  내보낸 이름               네이티브 모듈  주요 문자열
+앱 후보  493   F4565   2     default                   FileCheck      '/sbin/su', '/system/xbin/su', ...
+앱 후보  663   F5509   2     Session, login, signBody                 '/login'
+```
+
+볼 모듈을 정했으면 Ghidra에서 `G`를 누르고 `F5509_module_663`을 입력하면 됩니다.
+`앱 후보`는 시작 모듈에서 `require`를 따라가다 알려진 라이브러리에서 멈춘 결과라, 알아보지 못한 라이브러리도 섞입니다. 반대로 앱 모듈이 라이브러리와 같은 이름들을 내보내면 `라이브러리`로 나올 수 있으니, 못 찾으면 아래쪽 줄도 검색하세요.
 
 > 산출물에는 대상 앱의 코드와 문자열이 그대로 들어 있습니다. 진단 자료 보관 규정에 맞게 관리하고, 저장소에 커밋하지 마세요. (`.gitignore`에 이미 제외돼 있습니다.)
 
@@ -182,7 +194,7 @@ python hbcconvertghidra.py index.android.bundle
   - `Hermes #id 이름`
   - `size`(바이트), `calls`(Call·Construct 수), `closures`(만드는 하위 함수 수)
   - `name in bundle:` 다른 이름으로 바꿔 표시한 함수의 원래 이름
-  - `module 663  requires: 1, 11` React Native 모듈 번호와 그 모듈이 가져오는 모듈 번호. `F…_module_11`을 찾으면 그 모듈로 갑니다
+  - `module 663  requires: 1, 11` React Native 모듈 번호와 그 모듈이 가져오는 모듈 번호, `exports:` 내보낸 이름. `F…_module_11`을 찾으면 그 모듈로 갑니다
   - `strings:` 함수 안의 문자열 상수 (최대 8개 표시)
   - `literal:` 객체·배열 리터럴 내용 (하드코딩 설정, 경로 목록 등)
   - `assigned as:` 이름 없는 함수가 대입된 속성 이름 (`Session.prototype.login = function(){}` → `.login`). 이 이름이 함수 라벨로도 쓰입니다
@@ -225,6 +237,7 @@ Window → **Decompile**을 열고 Listing에서 함수를 고르면 의사 코�
 - 레지스터는 모두 8바이트 값(`undefined8`)으로 다룹니다. JS 값 타입은 추적하지 않습니다
 - 객체·배열 리터럴의 내용은 `NewObjectWithBuffer(…)`·`NewArrayWithBuffer(…)` 바로 위 주석에 나옵니다. 1,000자를 넘으면 잘리니 전체는 `out.hasm`에서 보세요
 - `/* -> F12_이름 */`은 바로 아래 호출이 그 함수를 부른다는 뜻입니다. 변수, 객체 속성, `require`로 가져온 모듈을 따라가 찾은 대상입니다. `F12_module_663`이면 그 모듈을 가져오는 `require`입니다. `F3_a | F4_b`처럼 여러 개면 그중 하나가 불립니다
+- `/* NativeModules.FileCheck.exists */`, `/* JSON.stringify */`처럼 화살표 없는 이름은 바로 아래 호출이 부르는 대상입니다. 네이티브 모듈이나 엔진 내장 함수이거나, 어느 함수인지 확정하지 못한 호출입니다. `arg1`은 첫 번째 인자, `?`는 알 수 없는 부분입니다
 - 그 밖의 `Call*` 대상은 Listing의 `=>F2_request` 표시나 XREF로 확인하세요
 
 모든 함수의 의사 코드를 파일 하나로 저장하려면 Script Manager에서 `HermesExportDecomp.java`를 실행하고 저장할 파일을 고릅니다.

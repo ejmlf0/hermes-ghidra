@@ -8,6 +8,7 @@ out.js
 decompiled.c
 hermes_image.bin
 hermes_ghidra.json
+modules.tsv
 
 # 생성물
 processor/Hermes/

@@ -58,6 +58,7 @@ undefined8 F0_global(void)
   PutNewOwnById(uVar1,uVar4,s_exists);
   PutNewOwnById(uVar2,uVar1,s_fs);
   uVar1 = undefined();
+                    /* main */
   uVar1 = Call2(uVar3,uVar1,uVar2);
   return uVar1;
 }
@@ -99,6 +100,7 @@ undefined8 F1_buildUrl(void)
   if (cVar1 == '\0') {
     uVar3 = NewObject();
   }
+                    /* Object.keys */
   uVar9 = Call2(uVar4,uVar5,uVar3);
   uVar3 = GetById(uVar9,s_length);
   uVar4 = Less(0,uVar3);
@@ -119,6 +121,7 @@ undefined8 F1_buildUrl(void)
     uVar13 = TryGetById(uVar10,s_encodeURIComponent);
     uVar12 = GetByVal(uVar9,uVar3);
     uVar12 = GetByVal(uVar11,uVar12);
+                    /* encodeURIComponent */
     uVar12 = Call2(uVar13,uVar8,uVar12);
     uVar4 = Add(uVar4,uVar7);
     uVar4 = Add(uVar4,uVar12);
@@ -156,6 +159,7 @@ undefined8 F2_request(void)
   uVar7 = GetById(uVar4,s_buildUrl);
   uVar5 = undefined();
   uVar3 = LoadParam(2);
+                    /* buildUrl */
   uVar3 = Call2(uVar7,uVar5,uVar3);
   PutNewOwnById(uVar2,uVar3,s_url);
   uVar3 = NewObject();
@@ -170,6 +174,7 @@ undefined8 F2_request(void)
   if (cVar1 != '\0') {
     uVar4 = TryGetById(uVar4,s_JSON);
     uVar3 = GetById(uVar4,s_stringify);
+                    /* JSON.stringify */
     uVar3 = Call2(uVar3,uVar4,uVar6);
   }
   PutNewOwnById(uVar2,uVar3,s_body);
@@ -208,6 +213,7 @@ undefined8 F3_isJailbroken(void)
     }
     uVar6 = GetById(uVar5,s_exists);
     uVar2 = GetByVal(uVar4,uVar3);
+                    /* arg1.exists */
     uVar2 = Call2(uVar6,uVar5,uVar2);
     cVar1 = truthy(uVar2);
     if (cVar1 != '\0') break;
@@ -244,6 +250,7 @@ undefined8 F4_validatePin(void)
     if (cVar1 != '\0') {
       uVar3 = CreateRegExp(s_____d___1__,s_empty,0);
       uVar2 = GetById(uVar3,s_test);
+                    /* ?.test */
       uVar2 = Call2(uVar2,uVar3,uVar4);
       cVar1 = truthy(uVar2);
       if (cVar1 == '\0') {
@@ -337,6 +344,7 @@ undefined8 F7_main(void)
   uVar2 = LoadParam(1);
   uVar4 = GetById(uVar2,s_fs);
   uVar2 = undefined();
+                    /* isJailbroken */
   uVar4 = Call2(uVar5,uVar2,uVar4);
   cVar1 = truthy(uVar4);
   if (cVar1 == '\0') {
@@ -345,6 +353,7 @@ undefined8 F7_main(void)
     uVar5 = CreateThis(uVar4,uVar6);
     uVar4 = CreateEnvironment();
     uVar4 = CreateClosure(uVar4,fn_F8_anon_8);
+                    /* LoginScreen */
     uVar4 = Construct(uVar6,uVar5,uVar4);
     uVar10 = SelectObject(uVar5,uVar4);
     uVar5 = TryGetById(uVar3,s_print);
@@ -353,18 +362,24 @@ undefined8 F7_main(void)
     uVar9 = GetById(uVar10,s_onSubmit);
     uVar8 = String(s_demo);
     uVar4 = String(s_123456);
+                    /* ?.onSubmit */
     uVar4 = Call3(uVar9,uVar10,uVar8,uVar4);
+                    /* JSON.stringify */
     uVar4 = Call2(uVar6,uVar7,uVar4);
+                    /* print */
     Call2(uVar5,uVar2,uVar4);
     uVar4 = TryGetById(uVar3,s_print);
     uVar5 = GetById(uVar3,s_transferLimit);
     uVar3 = String(s_GOLD);
+                    /* transferLimit */
     uVar3 = Call2(uVar5,uVar2,uVar3);
+                    /* print */
     Call2(uVar4,uVar2,uVar3);
     return uVar2;
   }
   uVar4 = TryGetById(uVar3,s_print);
   uVar3 = String(s_blocked__jailbreak_detected);
+                    /* print */
   Call2(uVar4,uVar2,uVar3);
   return uVar2;
 }
@@ -412,6 +427,7 @@ undefined8 F9_onSubmit(void)
   uVar6 = GetGlobalObject();
   uVar3 = GetById(uVar6,s_validatePin);
   uVar8 = undefined();
+                    /* validatePin */
   uVar3 = Call2(uVar3,uVar8,uVar2);
   uVar5 = String(s_OK);
   cVar1 = StrictEqual(uVar3,uVar5);
@@ -424,7 +440,9 @@ undefined8 F9_onSubmit(void)
     PutNewOwnById(uVar6,uVar2,s_pin);
     uVar5 = String(s_POST);
     uVar2 = String(s__auth_login);
+                    /* request */
     uVar2 = Call4(uVar7,uVar8,uVar5,uVar2,uVar6);
+                    /* ?.api */
     uVar2 = Call2(uVar3,uVar4,uVar2);
     return uVar2;
   }

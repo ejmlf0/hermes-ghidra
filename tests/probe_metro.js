@@ -2,6 +2,8 @@
 // 이름이 to_ 로 시작하는 속성이 호출 대상이다. 함수 이름은 압축된 것처럼 짧게 지었다.
 (function (global) {
   global.unknown = function () {};
+  var natives = { FileCheck: { exists: String } };
+  global.nativeModuleProxy = natives;
   var table = {};
   function load(id) {
     var m = table[id];
@@ -63,5 +65,19 @@ __d(function (g, r, i, a, m, e, d) {
   };
 }, 20, [11, 10, 12, 14]);
 // 21: 개발용 번들처럼 파일 이름이 더 붙은 등록
-__d(function (g, r, i, a, m, e, d) { r(d[0]).screen(g); }, 21, [20], "index.js");
+__d(function (g, r, i, a, m, e, d) { r(d[0]).screen(g); r(d[1]).exists("/sbin/su"); }, 21, [20, 30], "index.js");
+// 30: 네이티브 모듈과 엔진 내장 함수를 부르는 앱 코드. exists 는 같은 이름의 네이티브 함수를 감싼다
+__d(function (g, r, i, a, m, e, d) {
+  var n = r(d[0]);
+  e.exists = function exists(p) { try { return n.NativeModules.FileCheck.exists(p); } catch (y) { return y; } };
+  e.vault = function (p) { try { return n.TurboModuleRegistry.get("Vault").open(JSON.stringify(p)); } catch (y) { return y; } };
+}, 30, [31]);
+// 31, 32: react-native 처럼 보이는 라이브러리와 그 안쪽 모듈
+__d(function (g, r, i, a, m, e, d) {
+  e.NativeModules = g.nativeModuleProxy;
+  e.StyleSheet = {};
+  e.Platform = r(d[0]);
+  e.TurboModuleRegistry = { get: function (x) { return g.nativeModuleProxy[x]; } };
+}, 31, [32]);
+__d(function (g, r, i, a, m, e, d) { e.OS = "https://library.example/"; }, 32, []);
 __r(21);

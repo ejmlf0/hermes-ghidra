@@ -81,6 +81,14 @@ public class HermesImportDisasm extends GhidraScript {
                      .append(deps.get(k).isJsonNull() ? "?" : deps.get(k).getAsString());
                 }
                 if (deps.size() > 30) t.append(", ...");
+                if (m.size() > 3 && m.get(3).getAsJsonArray().size() > 0) {
+                    JsonArray names = m.get(3).getAsJsonArray();
+                    t.append("\nexports: ");
+                    for (int k = 0; k < Math.min(20, names.size()); k++) {
+                        t.append(k == 0 ? "" : ", ").append(names.get(k).getAsString());
+                    }
+                    if (names.size() > 20) t.append(", ...");
+                }
                 modules.merge(m.get(1).getAsLong(), t.toString(), String::concat);
             }
         }
@@ -294,7 +302,15 @@ public class HermesImportDisasm extends GhidraScript {
                 if (note(base, span, v.get(0).getAsLong(), "-> " + String.join(" | ", to))) vars++;
             }
         }
-        println("[+] 디컴파일러 주석: 리터럴=" + lits + " 따라가 찾은 호출=" + vars);
+        int named = 0;
+        if (root.has("call_names")) {
+            for (JsonElement e : root.getAsJsonArray("call_names")) {
+                monitor.checkCancelled();
+                JsonArray v = e.getAsJsonArray();
+                if (note(base, span, v.get(0).getAsLong(), v.get(1).getAsString())) named++;
+            }
+        }
+        println("[+] 디컴파일러 주석: 리터럴=" + lits + " 따라가 찾은 호출=" + vars + " 호출 이름=" + named);
         println("[+] 완료.");
     }
 

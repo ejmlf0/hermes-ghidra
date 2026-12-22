@@ -47,7 +47,8 @@ cd processor && python gen_hermes_sleigh.py -v 96 --ghidra <GHIDRA_HOME> && cd .
 # 3. Convert the bundle
 python hbcconvertghidra.py index.android.bundle
 #    -> index.android.bundle.ghidra/ contains hermes_image.bin (file to import),
-#       hermes_ghidra.json (importer input) and out.hasm (full disassembly)
+#       hermes_ghidra.json (importer input) and out.hasm (full disassembly).
+#       For React Native apps, modules.tsv lists the modules, likely app code first
 
 # 4. Ghidra
 #    Import hermes_image.bin as Raw Binary / Hermes:LE:32:v96 / Base 0x0 (answer No to auto-analysis)
@@ -70,6 +71,7 @@ undefined8 F9_onSubmit(void)
   uVar6 = GetGlobalObject();
   uVar3 = GetById(uVar6,s_validatePin);
   uVar8 = undefined();
+                    /* validatePin */
   uVar3 = Call2(uVar3,uVar8,uVar2);
   uVar5 = String(s_OK);
   cVar1 = StrictEqual(uVar3,uVar5);
@@ -82,7 +84,9 @@ undefined8 F9_onSubmit(void)
     PutNewOwnById(uVar6,uVar2,s_pin);
     uVar5 = String(s_POST);
     uVar2 = String(s__auth_login);
+                    /* request */
     uVar2 = Call4(uVar7,uVar8,uVar5,uVar2,uVar6);
+                    /* ?.api */
     uVar2 = Call2(uVar3,uVar4,uVar2);
     return uVar2;
   }
@@ -113,6 +117,7 @@ The app shown is a dummy built from [`examples/demo_app.js`](examples/demo_app.j
 hbcconvertghidra.py                     bundle -> Ghidra package converter
 xref.py                                 cross-reference analysis (tracks registers and closure variables)
 flow.py                                 follows functions through object properties and React Native modules (used by xref.py)
+modules.py                              writes the React Native module list (modules.tsv)
 hbc.py                                  HBC parser/disassembler (run alone to check a bundle's version)
 ghidra_scripts/HermesImportDisasm.java  Ghidra importer (disassembly + functions/comments/bookmarks/xrefs)
 ghidra_scripts/HermesExportDecomp.java  saves decompiler output for all functions to a file
@@ -145,7 +150,7 @@ docs/                                   example, usage guide, troubleshooting, s
   - Generators continue past `yield` through a `SaveGenerator()` branch. From v97 on they appear as code comparing a state number.
   - The importer (`HermesImportDisasm.java`) supplies this information. Without it, `catch` blocks and frame arguments do not appear.
   - Object and array literals get a comment with their contents right above `NewObjectWithBuffer(…)` (up to 1,000 characters; the full text is in `out.hasm`).
-  - Variables of outer functions appear as `LoadFromEnvironment(env, slot)`. Calls resolved through variables, object properties or modules carry a `/* -> F12_name */` comment. Values other than functions are not tracked.
+  - Variables of outer functions appear as `LoadFromEnvironment(env, slot)`. Calls resolved through variables, object properties or modules carry a `/* -> F12_name */` comment. When there is no function to link, the callee is named instead, as in `/* NativeModules.FileCheck.exists */`; an unknown prefix is written `?.push`. Values other than functions are not tracked.
   - JS value types are not tracked. The goal is not to recover JavaScript syntax but to read control flow and data use quickly inside Ghidra.
 - Cross-references are computed by the converter from the disassembly and registered by the importer. String and closure references are exact; calls other than `CallDirect` are inferred.
 
@@ -178,14 +183,15 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 - On a bundle of react-dom, lodash and others (v96, v98, v99; 59k–81k instructions): 0 missing or misnamed instructions and 0 decompilation failures.
 - Share of calls linked to a target function:
 
-  | Bundle | 1.6.0 | 1.7.0 | without `require` calls |
+  | Bundle | 1.6.0 | now | without `require` calls |
   |---|---|---|---|
   | React Native 0.76 app (with axios, react-navigation; 6,282 functions), v96 | 32% | 63% | 48% |
   | same app, v99 | 26% | 58% | 43% |
   | react-dom, lodash and others, v96 | 74% | 76% | 76% |
   | same bundle, v99 | 51% | 52% | 52% |
 
-- The JS of that React Native app (v96) was run in Node.js and compared with the functions actually called. Of the calls resolved through variables, properties and modules, 3,618 of 3,619 were right; of those inferred by name, 653 of 676 (97%). All 1,884 `require` calls led to the right module. Calls that never ran could not be compared.
+- The JS of that React Native app (v96) was run in Node.js and compared with the functions actually called. Of the calls resolved through variables, properties and modules, 3,618 of 3,619 were right; of those inferred by name, 653 of 661 (99%). All 1,884 `require` calls led to the right module. Calls that never ran could not be compared.
+- Of the 707 modules in the same app, `modules.tsv` marks 19 as likely app code (`앱 후보`). All 5 hand-written modules are among them; the other 14 belong to a library it did not recognize (parts of lodash). The number depends on the libraries an app uses.
 - [Regression tests](tests/README.md) check that `switch`, `try`/`catch`, calls with many arguments, `delete` and generators come out right in the decompiler. Zero failures does not mean every detail is exact, so check important findings against `out.hasm`.
 
 <details>
@@ -199,7 +205,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 - Bundles built by 7 different Hermes compilers (v76, 83, 84, 89, 96, 98, 99):
   - functions, instructions and operands from `hbc.py` match hermes-dec 100% (hermes-dec used for cross-checking only)
   - every function decompiles in the Ghidra decompiler (0 failures)
-- A synthetic bundle with 8,801 functions (328k instructions): successful decompilation of every function on v76, 89, 98 and 99 (measured with 1.4.3). Converting a bundle of 10,555 functions (356k instructions) takes about 6 seconds
+- A synthetic bundle with 8,801 functions (328k instructions): successful decompilation of every function on v76, 89, 98 and 99 (measured with 1.4.3). Converting the React Native app bundle (6,282 functions) takes about 7 seconds; a bundle with that app repeated 6 times (37,337 functions) takes about a minute and 1.4 GB of memory
 - A 130 KB function and large literal buffers (overflow header format) parse and decompile
 - Opcode tables were extracted from `BytecodeList.def` at Hermes release tags; the 27 versions other than v60, 71, 74 and 94 also match hermes-dec's tables in names, numbers and operands
 

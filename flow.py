@@ -14,10 +14,14 @@ Babel 이 넣는 _interopRequireDefault, Object.defineProperty(exports, 이름, 
     ("req"|"rdef"|"rall"|"module"|"X"|"deps", 모듈 id)   모듈 함수가 받는 인자 (X = exports)
     ("w", 노드)                     interopRequireDefault 가 감싼 모듈
     ("call"|"apply"|"bind", 함수 id)  f.call, f.apply, f.bind
-    ("b", 이름)                     Object 의 내장 함수
+    ("b", 이름)                     엔진 내장 함수
+    ("nat", 이름)                   네이티브 모듈 (NativeModules.이름, TurboModuleRegistry.get(이름))
 """
 MODULE_PARAMS = {2: "req", 3: "rdef", 4: "rall", 5: "module", 6: "X", 7: "deps"}
 MODULE_PARAM_COUNT = 8              # this 와 위 인자 7개
+NATIVE_TABLES = ("NativeModules", "nativeModuleProxy")
+MAX_NAME_DEPTH = 6                  # 호출 이름을 만들 때 거슬러 올라가는 단계
+MAX_NAME_LEN = 120
 HOLDERS = ("f", "o", "X", "module")     # 속성을 저장할 수 있는 대상
 
 
@@ -33,9 +37,21 @@ def find_modules(facts, functions):
             factory, number, deps = ([v[1] for v in args[i] if v[0] == k] for i, k in ((1, "f"), (2, "n"), (3, "a")))
             if len(factory) == len(number) == len(deps) == 1 and factory[0] in functions \
                     and functions[factory[0]].param_count == MODULE_PARAM_COUNT:
-                items = [int(v) if k == "n" else None for k, v in f.arrays.get(deps[0], ())]
+                items = [int(v) if k == "n" and v == v // 1 else None for k, v in f.arrays.get(deps[0], ())]
                 modules.setdefault(number[0], (factory[0], items))
     return modules
+
+
+def find_entry(facts, modules):
+    """앱을 시작하는 모듈 id. 번들 끝의 마지막 __r(id) 이다. 없으면 아무도 가져오지 않는 첫 모듈."""
+    entry = None
+    for off, (callee, args) in sorted(facts[0].results.items()) if 0 in facts else ():
+        if len(args) > 1 and any(v[0] == "g" and v[2].endswith("__r") for v in callee):
+            entry = next((v[1] for v in args[1] if v[0] == "n" and v[1] in modules), entry)
+    if entry is None:
+        used = {d for _, deps in modules.values() for d in deps}
+        entry = min((m for m in modules if m not in used), default=None)
+    return entry
 
 
 class Flow:
@@ -45,6 +61,9 @@ class Flow:
         for m in sorted(modules):
             self.module_ids.setdefault(modules[m][0], []).append(m)
         self.es_modules = {m for m, (fid, _) in modules.items() if fid in facts and facts[fid].es_module}
+        self.registries = {m for m, (fid, _) in modules.items() if fid in facts and any(
+            name == "getEnforcing" for _, name, _ in facts[fid].stores)}    # TurboModuleRegistry
+        self.written = {}                       # 대상 -> {저장된 속성 이름: None}
         self.interop = {fid for fid, f in facts.items() if self._is_interop(f)}
         self.targets = {}                       # 노드 -> {대상: None}  (넣은 순서를 지켜 결과가 늘 같다)
         self._next, self._watch, self._queue, self._seen = {}, {}, [], set()
@@ -144,12 +163,16 @@ class Flow:
         elif kind == "g":
             for b in _ordered(f.loads.get(v[1], ())):
                 self._on(self._value(fid, b), lambda t: self._read(t, v[2], node))
+                if b[0] == "g" and b[2] in NATIVE_TABLES:
+                    self._add(node, ("nat", v[2]))
         elif kind == "i":
             for b in _ordered(f.loads.get(v[1], ())):
                 self._on(self._value(fid, b), lambda t: self._index(t, v[2], node))
         elif kind == "r" and v[1] in f.results:
             for c in _ordered(f.results[v[1]][0]):
                 self._on(self._value(fid, c), lambda t: self._call(t, fid, v[1], node))
+                if c[0] == "g" and c[2] in ("get", "getEnforcing"):
+                    self._native_lookup(fid, c, v[1], node)
         return node
 
     def _arg(self, fid, off, i):
@@ -162,21 +185,40 @@ class Flow:
         return node
 
     # ---- 명령의 의미 ----
+    def _native_lookup(self, fid, callee, off, dst):
+        """TurboModuleRegistry.get("이름") 의 결과는 네이티브 모듈이다."""
+        def named(s):
+            if s[0] == "s" and s[1] < len(self.strings):
+                self._add(dst, ("nat", self.strings[s[1]]))
+
+        def registry(t):
+            if t[0] == "X" and t[1] in self.registries and self._once("registry", dst):
+                self._on(self._arg(fid, off, 1), named)
+
+        for b in _ordered(self.facts[fid].loads.get(callee[1], ())):
+            if b[0] == "g" and b[2] == "TurboModuleRegistry":
+                self._on(self._arg(fid, off, 1), named)
+            self._on(self._value(fid, b), registry)
+
+    def _write(self, holder, name):
+        self.written.setdefault(holder, {})[name] = None
+        return self._field(holder, name)
+
     def _store(self, fid, base, name, vals):
         def put(t):
             if t[0] in HOLDERS:
+                self._write(t, name)
                 for v in _ordered(vals):
                     self._edge(self._value(fid, v), self._field(t, name))
-        if vals:
-            for b in _ordered(base):
-                self._on(self._value(fid, b), put)
+        for b in _ordered(base):
+            self._on(self._value(fid, b), put)
 
     def _store_getter(self, fid, base, name, vals):
         """{get 이름() {...}}: 속성에는 getter 가 돌려주는 값이 들어 있는 것으로 본다."""
         def put(t):
             if t[0] in HOLDERS:
                 for v in _ordered(vals):
-                    self._on(self._value(fid, v), lambda g: self._returned(g, self._field(t, name)))
+                    self._on(self._value(fid, v), lambda g: self._returned(g, self._write(t, name)))
         for b in _ordered(base):
             self._on(self._value(fid, b), put)
 
@@ -236,7 +278,7 @@ class Flow:
                 self._add(dst, ("w", self._arg(fid, off, 1)))
         elif kind == "bind":
             self._add(dst, ("f", t[1]))
-        elif t == ("b", "defineProperty"):
+        elif t == ("b", "Object.defineProperty"):
             self._define_property(fid, off)
             self._edge(self._arg(fid, off, 1), dst)
 
@@ -252,7 +294,7 @@ class Flow:
         def target(t):
             if t[0] in HOLDERS:
                 self._on(self._arg(fid, off, 2), lambda s: s[0] == "s" and s[1] < len(self.strings) and
-                         self._edge(content, self._field(t, self.strings[s[1]])))
+                         self._edge(content, self._write(t, self.strings[s[1]])))
 
         self._on(self._arg(fid, off, 3), described)
         self._on(self._arg(fid, off, 1), target)
@@ -275,6 +317,78 @@ class Flow:
                 fids = [t[1] for t in found if t[0] == "f"]
                 if fids:
                     yield rest[0], rest[1], fids
+
+    def exports(self, m):
+        """모듈이 내보낸 이름들."""
+        names = dict(self.written.get(("X", m), ()))
+        for t in list(self.targets.get(self._exports(m), ())):
+            names.update(self.written.get(t, ()))
+            if t[0] == "o" and t[1] in self.facts:
+                names.update((n, None) for n in self.facts[t[1]].objects.get(t[2], ()) if isinstance(n, str))
+        names.pop("__esModule", None)
+        return list(names)
+
+    def babel_helpers(self):
+        """module.exports = f, f.default = f 모양의 모듈들 (@babel/runtime/helpers)."""
+        return {m for m in self.modules if any(
+            t[0] == "f" and {"default", "__esModule"} <= set(self.written.get(t, ()))
+            for t in self.targets.get(self._exports(m), ()))}
+
+    def native_users(self):
+        """함수 id -> 그 함수가 꺼내 쓰는 네이티브 모듈 이름들."""
+        users = {}
+        for node in self.targets:
+            if node[0] == "value" and node[2][0] in ("g", "r"):
+                for t in self.targets[node]:
+                    if t[0] == "nat" and t[1] not in users.setdefault(node[1], []):
+                        users[node[1]].append(t[1])
+        return {fid: names for fid, names in users.items() if names}
+
+    def call_name(self, fid, vals):
+        """부르는 대상을 코드처럼 쓴 이름 (JSON.stringify, NativeModules.FileCheck.exists). 알 수 없으면 None."""
+        text = self._describe(fid, vals, MAX_NAME_DEPTH)
+        if not text or text.startswith("?") and text.count(".") < 1:
+            return None
+        return (text if len(text) <= MAX_NAME_LEN else "..." + text[-MAX_NAME_LEN:]).replace("*/", "* /")
+
+    def _describe(self, fid, vals, depth):
+        """값들을 가리키는 이름. 갈래마다 다르거나 모르면 "?"."""
+        if not depth or not vals:
+            return "?"
+        found = {self._describe_one(fid, v, depth) for v in vals}
+        return found.pop() if len(found) == 1 else "?"
+
+    def _describe_one(self, fid, v, depth):
+        kind, f = v[0], self.facts[fid]
+        if kind in ("g", "l", "r"):             # 무엇인지 알면 꺼낸 과정 대신 그 이름을 쓴다
+            known = self.targets.get(("value", fid, v), ())
+            for native in (t[1] for t in known if t[0] == "nat"):
+                return "NativeModules." + native
+            for t in known:
+                if t[0] == "w":
+                    known = list(known) + list(self.targets.get(t[1], ()))
+            modules = {t[1] for t in known if t[0] == "X"}
+            if kind != "g" and len(modules) == 1:
+                return "module_%d" % modules.pop()
+        if kind == "b":
+            return v[1]
+        if kind == "P":
+            return "this" if v[1] == 0 else "arg%d" % v[1]
+        if kind == "G":
+            return "global"
+        if kind == "s" and v[1] < len(self.strings):
+            text = self.strings[v[1]]
+            return repr(text if len(text) <= 20 else text[:20] + "...")
+        if kind == "g":
+            base = self._describe(fid, f.loads.get(v[1], ()), depth - 1)
+            return v[2] if base == "global" else "%s.%s" % (base, v[2])
+        if kind == "r" and v[1] in f.results:
+            return self._describe(fid, f.results[v[1]][0], depth - 1) + "()"
+        if kind == "l":
+            stored = {s for site in self.res.env(fid, v[1]) for s in self.res.slots.get((site, v[2]), ())}
+            found = {self._describe_one(owner, value, depth - 1) for owner, value in stored} if depth > 1 else ()
+            return found.pop() if len(found) == 1 else "?"
+        return "?"
 
     def method_names(self):
         """Babel 클래스의 메서드 표 {key: 이름, value|get|set: 함수} 에서 이름을 찾는다. {함수 id: 이름}"""

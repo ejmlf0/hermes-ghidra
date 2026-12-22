@@ -158,6 +158,8 @@ class Decompile(unittest.TestCase):
             for name in ("to_sign", "module_10_default", "to_getter", "to_whole", "module_12", "to_class"):
                 self.assertRegex(b, r"/\* -> F\d+_%s \*/" % name)
             self.assertLessEqual({"to_expired", "to_size"}, set(fns))
+            self.assertRegex(fns["exists"], r"/\* NativeModules\.FileCheck\.exists \*/\s+\w+ = Call\w*\(")
+            self.assertRegex(fns["vault"], r"/\* JSON\.stringify \*/\s+\w+ = Call\w*\(")
 
     def test_class_home_object(self):
         for _, fns in self.each("probe_class"):

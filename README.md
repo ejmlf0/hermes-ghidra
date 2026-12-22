@@ -45,7 +45,8 @@ cd processor && python gen_hermes_sleigh.py -v 96 --ghidra <GHIDRA_HOME> && cd .
 # 3. 번들 변환
 python hbcconvertghidra.py index.android.bundle
 #    -> index.android.bundle.ghidra/ 에 hermes_image.bin(임포트할 파일),
-#       hermes_ghidra.json(임포터 입력), out.hasm(전체 디스어셈블)이 생깁니다
+#       hermes_ghidra.json(임포터 입력), out.hasm(전체 디스어셈블)이 생깁니다.
+#       React Native 앱이면 modules.tsv(모듈 목록)도 생깁니다. 앱 코드로 보이는 모듈이 맨 위에 있습니다
 
 # 4. Ghidra
 #    hermes_image.bin 을 Raw Binary / Hermes:LE:32:v96 / Base 0x0 으로 임포트 (자동 분석은 No)
@@ -70,6 +71,7 @@ undefined8 F9_onSubmit(void)
   uVar6 = GetGlobalObject();
   uVar3 = GetById(uVar6,s_validatePin);
   uVar8 = undefined();
+                    /* validatePin */
   uVar3 = Call2(uVar3,uVar8,uVar2);
   uVar5 = String(s_OK);
   cVar1 = StrictEqual(uVar3,uVar5);
@@ -82,7 +84,9 @@ undefined8 F9_onSubmit(void)
     PutNewOwnById(uVar6,uVar2,s_pin);
     uVar5 = String(s_POST);
     uVar2 = String(s__auth_login);
+                    /* request */
     uVar2 = Call4(uVar7,uVar8,uVar5,uVar2,uVar6);
+                    /* ?.api */
     uVar2 = Call2(uVar3,uVar4,uVar2);
     return uVar2;
   }
@@ -113,6 +117,7 @@ Hermes 연산은 opcode 이름의 함수 호출로, 문자열·함수 오퍼랜�
 hbcconvertghidra.py                     번들 -> Ghidra 패키지 변환기
 xref.py                                 상호참조 분석 (레지스터·클로저 변수 추적)
 flow.py                                 객체 속성과 React Native 모듈을 지나는 함수 추적 (xref.py 가 사용)
+modules.py                              React Native 모듈 목록(modules.tsv) 작성
 hbc.py                                  HBC 파서·디스어셈블러 (단독 실행 시 버전 확인)
 ghidra_scripts/HermesImportDisasm.java  Ghidra 임포터 (디스어셈블 + 함수/주석/북마크/상호참조)
 ghidra_scripts/HermesExportDecomp.java  전 함수 디컴파일 결과를 파일로 저장
@@ -145,7 +150,7 @@ docs/                                   예제, 사용 가이드, 문제 해결,
   - 제너레이터는 `SaveGenerator()` 분기로 `yield` 뒤의 코드가 이어집니다. v97 이후는 상태 번호를 비교하는 코드로 나옵니다.
   - 이 정보는 임포터(`HermesImportDisasm.java`)가 넣으므로, 임포터를 돌리지 않으면 `catch` 블록과 프레임 인자는 나오지 않습니다.
   - 객체·배열 리터럴은 `NewObjectWithBuffer(…)` 바로 위에 내용을 주석으로 붙입니다(1,000자까지, 전체는 `out.hasm`).
-  - 바깥 함수의 변수는 `LoadFromEnvironment(env, 번호)`로 나옵니다. 변수, 객체 속성, 모듈을 따라가 찾은 호출에는 `/* -> F12_이름 */` 주석을 붙입니다. 함수가 아닌 값은 추적하지 않습니다.
+  - 바깥 함수의 변수는 `LoadFromEnvironment(env, 번호)`로 나옵니다. 변수, 객체 속성, 모듈을 따라가 찾은 호출에는 `/* -> F12_이름 */` 주석을 붙입니다. 이을 함수가 없으면 `/* NativeModules.FileCheck.exists */`처럼 부르는 대상의 이름을 붙이고, 앞부분을 모르면 `?.push`로 씁니다. 함수가 아닌 값은 추적하지 않습니다.
   - JS 값 타입은 추적하지 않습니다. 원래 JS 문법으로 복원하는 도구가 아니라, Ghidra 안에서 흐름과 데이터 사용을 빠르게 읽는 용도입니다.
 - 상호참조는 변환기가 디스어셈블 결과를 분석해 만들고 임포터가 Ghidra에 등록합니다. 문자열·클로저 참조는 정확하고, `CallDirect`가 아닌 호출은 추정입니다.
 
@@ -178,14 +183,15 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 - react-dom, lodash 등을 묶은 번들(v96·v98·v99, 명령 5.9만~8.1만 개)에서 빠지거나 이름이 틀린 명령 0개, 디컴파일 실패 0건.
 - 대상 함수로 이어지는 호출의 비율:
 
-  | 번들 | 1.6.0 | 1.7.0 | `require` 호출을 빼면 |
+  | 번들 | 1.6.0 | 지금 | `require` 호출을 빼면 |
   |---|---|---|---|
   | React Native 0.76 앱 (axios, react-navigation 포함, 함수 6,282개), v96 | 32% | 63% | 48% |
   | 같은 앱, v99 | 26% | 58% | 43% |
   | react-dom, lodash 등을 묶은 번들, v96 | 74% | 76% | 76% |
   | 같은 번들, v99 | 51% | 52% | 52% |
 
-- 위 React Native 앱(v96)의 JS를 Node.js에서 실행해 실제로 불린 함수와 비교했습니다. 변수·속성·모듈을 따라가 찾은 호출은 3,619곳 중 3,618곳, 이름으로 추정한 호출은 676곳 중 653곳(97%)이 맞았습니다. `require` 1,884곳은 모두 맞는 모듈로 이어졌습니다. 실행되지 않은 호출은 비교하지 못했습니다.
+- 위 React Native 앱(v96)의 JS를 Node.js에서 실행해 실제로 불린 함수와 비교했습니다. 변수·속성·모듈을 따라가 찾은 호출은 3,619곳 중 3,618곳, 이름으로 추정한 호출은 661곳 중 653곳(99%)이 맞았습니다. `require` 1,884곳은 모두 맞는 모듈로 이어졌습니다. 실행되지 않은 호출은 비교하지 못했습니다.
+- 같은 앱의 모듈 707개 중 `modules.tsv`의 앱 후보는 19개였고, 직접 작성한 모듈 5개가 모두 들어 있었습니다. 나머지 14개는 알아보지 못한 라이브러리(lodash 일부)입니다. 앱마다 쓰는 라이브러리가 달라 후보 수는 달라집니다.
 - `switch`, `try`/`catch`, 인자 많은 호출, `delete`, 제너레이터가 디컴파일 결과에 제대로 나오는지 [회귀 테스트](tests/README.md)로 확인합니다. 디컴파일 실패 0건이 모든 내용이 정확하다는 뜻은 아니니, 중요한 판단은 `out.hasm`과 대조하세요.
 
 <details>
@@ -199,7 +205,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 - 서로 다른 Hermes 컴파일러 7종으로 만든 v76·83·84·89·96·98·99 번들에서
   - 자체 디스어셈블러(`hbc.py`)의 함수·명령·오퍼랜드가 hermes-dec와 100% 일치 (교차 검증용으로만 사용)
   - 모든 함수가 Ghidra 디컴파일러로 디컴파일됨 (실패 0건)
-- 함수 8,801개(명령 32.8만 개)짜리 합성 번들에서 v76·89·98·99 전 함수 디컴파일 성공 (1.4.3에서 측정). 함수 10,555개(명령 35.6만 개)짜리 번들 변환은 6초 정도
+- 함수 8,801개(명령 32.8만 개)짜리 합성 번들에서 v76·89·98·99 전 함수 디컴파일 성공 (1.4.3에서 측정). React Native 앱 번들(함수 6,282개) 변환은 7초 정도. 같은 앱을 6번 복제한 함수 37,337개짜리는 변환에 1분 정도와 메모리 약 1.4GB를 씁니다
 - 13만 바이트짜리 함수와 큰 리터럴 버퍼(헤더 오버플로 형식)도 파싱·디컴파일 확인
 - opcode 표는 Hermes 릴리스 태그의 `BytecodeList.def`에서 추출했고, v60·71·74·94를 뺀 27개 버전은 hermes-dec의 표와도 이름·번호·오퍼랜드가 일치
 

@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import hbc  # noqa: E402
+import modules  # noqa: E402
 from hbc import HBCError, HBCFile  # noqa: E402
 
 FIXTURES = sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_v*.hbc")))
@@ -214,9 +215,10 @@ class Xref(unittest.TestCase):
         """require 로 가져온 모듈의 함수, 클래스 메서드, getter 로 이어지는지 확인한다."""
         for meta, _ in self.each("probe_metro_v*.hbc"):
             fns = {f["id"]: f for f in meta["functions"]}
-            self.assertEqual([(m, deps) for m, _, deps in meta["modules"]], [
-                (10, []), (11, []), (12, []), (13, []), (14, [13, 10]), (20, [11, 10, 12, 14]), (21, [20])])
-            for m, fid, _ in meta["modules"]:
+            self.assertEqual([(m, deps) for m, _, deps, _ in meta["modules"]], [
+                (10, []), (11, []), (12, []), (13, []), (14, [13, 10]), (20, [11, 10, 12, 14]), (21, [20, 30]),
+                (30, [31]), (31, [32]), (32, [])])
+            for m, fid, _, _ in meta["modules"]:
                 self.assertEqual(fns[fid]["label"], "module_%d" % m)
             screen = next(f for f in fns.values() if f["label"] == "screen")
             got = {}
@@ -234,6 +236,39 @@ class Xref(unittest.TestCase):
             labels = {(f["name"], f["label"]) for f in meta["functions"]}
             self.assertLessEqual({("s", "to_sign"), ("t", "to_getter"), ("k", "to_class"), ("value", "to_expired"),
                                   ("get", "to_size"), ("load", "load"), ("", "module_11_exports"), ("", "to_proto")}, labels)
+
+    def test_call_names(self):
+        """이을 함수가 없는 호출에는 부르는 대상의 이름이 붙고, 이름이 같은 자기 자신으로 잇지 않는다."""
+        for meta, _ in self.each("probe_metro_v*.hbc"):
+            fns = {f["label"]: f for f in meta["functions"]}
+
+            def inside(name, rows):
+                f = fns[name]
+                return [r[1] for r in rows if f["offset"] <= r[0] < f["offset"] + f["size"]]
+
+            self.assertEqual(inside("exists", meta["call_names"]), ["NativeModules.FileCheck.exists"])
+            self.assertNotIn("c", inside("exists", meta["refs"]))
+            self.assertIn("NativeModules.Vault.open", inside("vault", meta["call_names"]))
+            self.assertIn("JSON.stringify", inside("vault", meta["call_names"]))
+
+    def test_module_list(self):
+        for p in sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_metro_v*.hbc"))):
+            with self.subTest(file=os.path.basename(p)), tempfile.TemporaryDirectory() as d:
+                self.assertEqual(convert(p, d).returncode, 0)
+                with open(os.path.join(d, "modules.tsv"), encoding="utf-8-sig") as fp:
+                    rows = [line.rstrip("\n").split("\t") for line in fp][1:]
+                kinds = {int(r[1]): r[0] for r in rows}
+                self.assertEqual([kinds[m] for m in (21, 20, 30)], ["앱 후보"] * 3)
+                self.assertEqual([kinds[m] for m in (31, 32)], ["라이브러리 (react-native)"] * 2)
+                self.assertEqual(rows[0][1], "21")
+                row = next(r for r in rows if r[1] == "30")
+                self.assertEqual((row[4], row[5]), ("exists, vault", "FileCheck, Vault"))
+                self.assertIn("https://library.example/", next(r for r in rows if r[1] == "32")[6])
+
+    def test_module_list_cells(self):
+        """번들에서 온 글자가 표를 깨거나 엑셀 수식이 되지 않는다."""
+        self.assertEqual(modules._cell("=HYPERLINK(1)"), "'=HYPERLINK(1)")
+        self.assertEqual(modules._cell("a\tb\nc"), "a\\tb\\nc")
 
     def test_literal_with_parent(self):
         """{__proto__: null, ...} 의 리터럴은 부모 레지스터가 앞에 있어 오퍼랜드 위치가 다르다 (v98 부터)."""
