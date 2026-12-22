@@ -25,7 +25,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hbc import HBCFile, HBCError  # noqa: E402
+from hbc import END_OPS, HBCFile, HBCError, SWITCH_OPS, has_dst  # noqa: E402
 
 MAGIC = bytes.fromhex("c61fbc03c103191f")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,10 +82,6 @@ def run(cmd, what):
 
 
 
-# 레지스터를 쓰지 않는(첫 Reg 오퍼랜드가 목적지가 아닌) 명령 접두사
-NO_DST = ("Put", "Jmp", "J", "Ret", "Throw", "StoreTo", "Store", "DeclareGlobalVar",
-          "Debugger", "AsyncBreakCheck", "ProfilePoint", "Unreachable", "SwitchImm",
-          "UIntSwitchImm", "StringSwitchImm", "DelBy", "Define")
 CLOSURE_OPS = ("CreateClosure", "CreateGeneratorClosure", "CreateAsyncClosure", "CreateGenerator")
 PROP_LOAD_OPS = ("GetById", "TryGetById")
 PROP_STORE_OPS = ("PutById", "PutNewOwnById", "PutNewOwnNEById", "PutOwnById")
@@ -102,7 +98,7 @@ def esc(v, n=None):
 
 def from_hbc(hf, hasm_path):
     """HBCFile 을 읽어 함수 메타와 명령 목록을 만들고, 디스어셈블 텍스트를 hasm_path 에 쓴다.
-    insns: [(func_meta, abs_addr, opname, [(kind, value)])]  kind = 의미(string_id 등) 또는 오퍼랜드 형식"""
+    insns: [(func_meta, abs_addr, opname, [(kind, value)], has_dst)]  kind = 의미(string_id 등) 또는 오퍼랜드 형식"""
     funcs, insns = [], []
     names = {f.id: f.name for f in hf.functions}
     with open(hasm_path, "w", encoding="utf-8") as out:
@@ -110,7 +106,8 @@ def from_hbc(hf, hasm_path):
                   (hf.version, len(hf.functions), len(hf.strings)))
         for fn in hf.functions:
             meta = {"id": fn.id, "name": fn.name, "size": fn.size, "offset": fn.offset,
-                    "calls": 0, "closures": [], "strings": [], "literals": [], "assigned_names": []}
+                    "calls": 0, "closures": [], "strings": [], "literals": [], "assigned_names": [],
+                    "this_reg": hf.this_reg(fn), "switches": [], "catches": [], "noreturn_end": None}
             funcs.append(meta)
             out.write('\n=> [Function #%d "%s" of %d bytes]: %d params, frame size=%d  @ offset 0x%08x\n\n'
                       % (fn.id, esc(fn.name), fn.size, fn.param_count, fn.frame_size, fn.offset))
@@ -120,6 +117,12 @@ def from_hbc(hf, hasm_path):
                 out.write("    ; ! %s\n" % e)
                 log("경고: %s" % e)
                 continue
+            try:
+                meta["catches"] = [[fn.offset + a, fn.offset + t] for a, t in hf.catch_points(fn, code)]
+            except HBCError as e:
+                log("경고: %s" % e)
+            if code and code[-1].name not in END_OPS:
+                meta["noreturn_end"] = fn.offset + code[-1].offset
             for ins in code:
                 ops, txt, notes = [], [], []
                 for t, v, m in ins.operands:
@@ -141,6 +144,20 @@ def from_hbc(hf, hasm_path):
                         meta["closures"].append(fid)
                 if ins.name.startswith(CALL_PREFIX):
                     meta["calls"] += 1
+                if ins.name in SWITCH_OPS:
+                    try:
+                        default, cases = hf.switch_table(fn, ins)
+                    except HBCError as e:
+                        log("경고: %s" % e)
+                    else:
+                        is_str = ins.name == "StringSwitchImm"
+                        lab = [("'%s'" % esc(hf.strings[c], 60) if is_str and c < len(hf.strings) else str(c), t)
+                               for c, t in cases]
+                        notes.append("Switch: %s, default -> %08x" % (
+                            ", ".join("%s -> %08x" % x for x in lab), default))
+                        meta["switches"].append({
+                            "addr": fn.offset + ins.offset, "default": fn.offset + default, "string": is_str,
+                            "cases": [[x, fn.offset + t] for x, t in lab]})
                 lit = hf.literal_text(ins)
                 if lit:
                     notes.append("%s: %s" % lit)
@@ -149,7 +166,8 @@ def from_hbc(hf, hasm_path):
                                                 else lit[1][:MAX_LITERAL_LEN] + "...")
                 out.write("==> %08x: <%s>: <%s>%s\n" % (ins.offset, ins.name, ", ".join(txt),
                                                          "".join("  # " + n for n in notes)))
-                insns.append((meta, fn.offset + ins.offset, ins.name, ops))
+                insns.append((meta, fn.offset + ins.offset, ins.name, ops,
+                              has_dst(ins.name, [t for t, _, _ in ins.operands])))
     return funcs, insns
 
 
@@ -170,7 +188,7 @@ def build_refs(funcs, insns, string_names):
             name_to_fids.setdefault(f["name"], set()).add(f["id"])
     reg_closure = {}
     last_func = None
-    for func, addr, op, ops in insns:
+    for func, addr, op, ops, dst in insns:
         if func is not last_func:
             reg_closure, last_func = {}, func
         regs = [v for k, v in ops if k.startswith("Reg")]
@@ -189,7 +207,7 @@ def build_refs(funcs, insns, string_names):
                 if tf is not None and prop not in tf["assigned_names"] and len(tf["assigned_names"]) < 3:
                     tf["assigned_names"].append(prop)
             continue
-        if regs and not op.startswith(NO_DST) and op != "Mov":
+        if regs and dst and op != "Mov":
             reg_closure.pop(regs[0], None)
         if op == "Mov" and len(regs) >= 2:
             if regs[1] in reg_closure:
@@ -200,7 +218,7 @@ def build_refs(funcs, insns, string_names):
     # 2차: 명령마다 참조 생성
     reg_val = {}        # reg -> ("f", fid) | ("p", prop_name)
     last_func = None
-    for func, addr, op, ops in insns:
+    for func, addr, op, ops, dst in insns:
         if func is not last_func:
             reg_val, last_func = {}, func
         regs = [v for k, v in ops if k.startswith("Reg")]
@@ -240,7 +258,7 @@ def build_refs(funcs, insns, string_names):
                 reg_val[regs[0]] = reg_val[regs[1]]
             else:
                 reg_val.pop(regs[0], None)
-        elif regs and not op.startswith(NO_DST):
+        elif regs and dst:
             reg_val.pop(regs[0], None)
     return refs
 

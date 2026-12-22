@@ -169,7 +169,6 @@ def main():
                 sys.exit("[!] %s 의 BYTECODE_VERSION 이 %d 이 아님" % (sha, v))
             text = git(args.hermes, "show", "%s:%s" % (sha, DEF_PATH))
             ops, ann, why = parse_def(text), parse_annotations(text), "직접 지정"
-            ops = with_meanings(ops, ann, inherited_meanings(table))
         else:
             allc = allc or collect(args.hermes)
             if v not in allc:

@@ -340,8 +340,8 @@ undefined8 F7_main(void)
     uVar4 = GetById(uVar6,s_prototype);
     uVar5 = CreateThis(uVar4,uVar6);
     uVar4 = CreateEnvironment();
-    CreateClosure(uVar4,fn_F8_anon_8);
-    uVar4 = Construct(uVar6,2);
+    uVar4 = CreateClosure(uVar4,fn_F8_anon_8);
+    uVar4 = Construct(uVar6,uVar5,uVar4);
     uVar10 = SelectObject(uVar5,uVar4);
     uVar5 = TryGetById(uVar3,s_print);
     uVar7 = TryGetById(uVar3,s_JSON);

@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)
-![Ghidra 11.x](https://img.shields.io/badge/Ghidra-11.x-red.svg)
+![Ghidra 11.x | 12.x](https://img.shields.io/badge/Ghidra-11.x%20%7C%2012.x-red.svg)
 ![HBC v51–v99](https://img.shields.io/badge/HBC-v51%E2%80%93v99-informational.svg)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 
@@ -120,13 +120,14 @@ tools/extract_opcodes.py                Hermes 소스에서 opcode 표를 추출
 examples/demo_app.js                    예제용 데모 앱 (더미)
 examples/sample.js                      최소 테스트용 더미
 examples/output/                        demo_app 변환 결과 (json, hasm, 디컴파일 결과)
+tests/                                  회귀 테스트와 테스트용 더미 번들
 docs/                                   예제, 사용 가이드, 문제 해결, 스크린샷
 ```
 
 ## 요구 사항
 
 - Python 3.8 이상 (추가 패키지 없음)
-- Ghidra 11.x, JDK 21 (Ghidra 11.3.2에서 검증)
+- Ghidra 11.x 또는 12.x, JDK 21 (Ghidra 11.3.2와 12.1.4에서 검증)
 
 ## 동작 방식과 한계
 
@@ -136,7 +137,12 @@ docs/                                   예제, 사용 가이드, 문제 해결,
   - 목적지 레지스터는 대입, 상수는 인자로 넘깁니다. `*ById`의 캐시 인덱스처럼 의미 없는 오퍼랜드는 뺍니다.
   - 조건 분기는 비교 연산 결과로 `if`를 만들고(`JLess` → `Less(a,b)`, `JmpFalse` → `truthy(x)`), `Ret`은 값을 반환합니다.
   - 문자열 id와 함수 id는 전용 주소 공간(`strs`, `fnid`)을 가리키게 하고 임포터가 그 주소에 이름을 붙여, 디컴파일러에 `s_validatePin`, `fn_F9_onSubmit`으로 보입니다.
-  - JS 값 타입, 클로저 환경 변수(`LoadFromEnvironment`), 예외 처리 흐름은 추적하지 않습니다. 원래 JS 문법으로 복원하는 도구가 아니라, Ghidra 안에서 흐름과 데이터 사용을 빠르게 읽는 용도입니다.
+  - `switch`(`SwitchImm` 계열)는 번들의 점프 테이블을 읽어 `switch`로 복원합니다. 문자열 `switch`(v97 이후)는 case 자리에 `case '값'` 주석이 붙습니다.
+  - `Call`, `Construct`, `CallBuiltin`처럼 인자를 프레임 끝 레지스터로 넘기는 호출도 `Call(f, this, a, b, …)`로 인자를 나열합니다. 인자(`this` 포함)가 12개를 넘으면 디컴파일러 한계 때문에 `Call_MoreArgs(f, 개수, 앞의 12개)`로 줄입니다. `CallWithNewTargetLong`은 인자 개수만 나옵니다.
+  - `try`/`catch`는 근사치입니다. `catch` 블록이 결과에 남도록 `try` 시작과 그 안에서 값이 바뀌는 지점에 `if (Exception()) goto catch` 분기를 넣습니다. `Exception()`은 실제 호출이 아니며, `Catch()`가 잡힌 예외 값입니다.
+  - 제너레이터는 `SaveGenerator()` 분기로 `yield` 뒤의 코드가 이어집니다. v97 이후는 상태 번호를 비교하는 코드로 나옵니다.
+  - 이 정보는 임포터(`HermesImportDisasm.java`)가 넣으므로, 임포터를 돌리지 않으면 `catch` 블록과 프레임 인자는 나오지 않습니다.
+  - JS 값 타입과 클로저 환경 변수(`LoadFromEnvironment`)는 추적하지 않습니다. 원래 JS 문법으로 복원하는 도구가 아니라, Ghidra 안에서 흐름과 데이터 사용을 빠르게 읽는 용도입니다.
 - 상호참조는 변환기가 디스어셈블 결과를 분석해 만들고 임포터가 Ghidra에 등록합니다. 문자열·클로저 참조는 정확하고, `CallDirect`가 아닌 호출은 추정입니다.
 
 <details>
@@ -149,33 +155,34 @@ docs/                                   예제, 사용 가이드, 문제 해결,
 
 </details>
 
-- 지원 버전은 HBC v51~v99 중 Hermes가 실제로 낸 27개입니다. 새 버전은 `tools/extract_opcodes.py`로 Hermes 소스에서 표를 추가합니다. 변환기와 프로세서가 같은 표를 씁니다.
+- 지원 버전은 HBC v51~v99 중 아래 31개입니다. Hermes 릴리스 태그에 있는 버전은 모두 들어 있습니다. v51은 실행할 컴파일러를 구하지 못해 Hermes 소스만 보고 맞췄습니다. 새 버전은 `tools/extract_opcodes.py`로 Hermes 소스에서 표를 추가합니다. 변환기와 프로세서가 같은 표를 씁니다.
 
 <details>
-<summary>지원 HBC 버전 전체 목록 (27개)</summary>
+<summary>지원 HBC 버전 전체 목록 (31개)</summary>
 
-v51, 58, 59, 61, 62, 68, 69, 70, 72, 73, 76, 80, 81, 82, 83, 84, 85, 86, 87, 89, 90, 92, 95, 96, 97, 98, 99
+v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85, 86, 87, 89, 90, 92, 94, 95, 96, 97, 98, 99
 
 </details>
 
 ## 검증
 
-- 7개 Hermes 컴파일러 버전, 함수 8,801개짜리 번들까지 디스어셈블·디컴파일 실패 0건. 변환은 3초 정도입니다.
+- react-dom, lodash 등을 묶은 번들(v96·v98·v99, 명령 5.9만~8.1만 개)에서 빠지거나 이름이 틀린 명령 0개, 디컴파일 실패 0건.
+- `switch`, `try`/`catch`, 인자 많은 호출, `delete`, 제너레이터가 디컴파일 결과에 제대로 나오는지 [회귀 테스트](tests/README.md)로 확인합니다. 디컴파일 실패 0건이 모든 내용이 정확하다는 뜻은 아니니, 중요한 판단은 `out.hasm`과 대조하세요.
 
 <details>
 <summary>검증 항목 상세</summary>
 
-- v51~v99 전 버전 slaspec이 Ghidra 11.3.2 sleigh 컴파일러를 통과했습니다.
+- 31개 버전의 slaspec이 모두 Ghidra 11.3.2와 12.1.4의 sleigh 컴파일러를 통과했습니다.
+- 회귀 테스트는 v59~v99 중 11개 버전의 번들을 두 Ghidra에서 디컴파일해 내용을 확인합니다.
 - `examples/demo_app.js`, `examples/sample.js`를 hermesc(hermes-compiler 0.17.0, HBC v96)로 컴파일해 GUI와 headless에서 확인했습니다.
   - 함수 시작점 디스어셈블 실패 0건
   - 임포터 실행 후 Ghidra 자동 분석을 다시 돌려도 오류 없음
 - 서로 다른 Hermes 컴파일러 7종으로 만든 v76·83·84·89·96·98·99 번들에서
   - 자체 디스어셈블러(`hbc.py`)의 함수·명령·오퍼랜드가 hermes-dec와 100% 일치 (교차 검증용으로만 사용)
-  - Ghidra 디스어셈블의 명령 주소·이름이 100% 일치
   - 모든 함수가 Ghidra 디컴파일러로 디컴파일됨 (실패 0건)
 - 함수 8,801개(명령 32.8만 개)짜리 합성 번들에서 v76·89·98·99 모두 변환 3초, 전 함수 디컴파일 성공. 문자열 참조 6.7만 개, 호출 참조 2.5만 개를 만들었고, 표본 함수 21개의 호출 대상이 소스와 모두 일치
 - 13만 바이트짜리 함수와 큰 리터럴 버퍼(헤더 오버플로 형식)도 파싱·디컴파일 확인
-- opcode 표는 Hermes 릴리스 태그의 `BytecodeList.def`에서 추출했고, 27개 버전 모두 hermes-dec의 표와 이름·번호·오퍼랜드가 일치
+- opcode 표는 Hermes 릴리스 태그의 `BytecodeList.def`에서 추출했고, v60·71·74·94를 뺀 27개 버전은 hermes-dec의 표와도 이름·번호·오퍼랜드가 일치
 
 </details>
 
@@ -194,7 +201,7 @@ Hermes 분석 도구는 이미 여럿 있습니다. 이 저장소는 그중 "Ghi
 
 **이 저장소와의 차이**
 
-- **지원 버전**: v51~v99 27개 버전의 프로세서(p-code 포함)를 Hermes 소스에서 추출한 opcode 표로 생성합니다. HermesLoader는 v96 대상입니다.
+- **지원 버전**: v51~v99 31개 버전의 프로세서(p-code 포함)를 Hermes 소스에서 추출한 opcode 표로 생성합니다. HermesLoader는 v96 대상입니다.
 - **설치**: Ghidra 확장 빌드(Gradle·Eclipse)도, 파이썬 패키지도 없이 스크립트 실행과 폴더 복사로 끝납니다.
 - **진단용 주석과 상호참조**: 함수마다 문자열·객체/배열 리터럴·클로저 관계를 붙이고, 문자열·클로저·호출(일부 추정) 상호참조를 만듭니다.
 - **한계**: 디컴파일 결과는 Hermes 연산을 호출 형태로 보여 주는 수준입니다. 원래 JavaScript에 가까운 코드가 필요하면 hermes-decomp 같은 전용 디컴파일러가 더 낫습니다.

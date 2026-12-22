@@ -21,7 +21,7 @@ React Native 앱의 Hermes 번들을 Ghidra에서 분석하기까지의 전체 �
 | 항목 | 버전 | 비고 |
 |---|---|---|
 | Python | 3.8 이상 | Windows는 설치 시 "Add to PATH" 체크 |
-| Ghidra | 11.x (11.3.2에서 검증) | |
+| Ghidra | 11.x 또는 12.x (11.3.2, 12.1.4에서 검증) | |
 | JDK | 21 | Ghidra 요구사항. JRE가 아닌 JDK |
 
 ```bash
@@ -46,7 +46,7 @@ python gen_hermes_sleigh.py -v 96 --ghidra "C:\tools\ghidra_11.3.2_PUBLIC"
 # 여러 버전
 python gen_hermes_sleigh.py -v 90,95,96 --ghidra <GHIDRA_HOME>
 
-# 표에 있는 전 버전 (v51~v99 중 27개, 몇 분 걸림)
+# 표에 있는 전 버전 (v51~v99 중 31개, 몇 초)
 python gen_hermes_sleigh.py --all --ghidra <GHIDRA_HOME>
 ```
 
@@ -217,7 +217,9 @@ Window → **Decompile**을 열고 Listing에서 함수를 고르면 의사 코�
 
 - Hermes 연산은 함수 호출 형태로 나옵니다. 예: `GetById(obj, s_validatePin)`, `StrictEqual(a, b)`, `Call2(f, this, a)`, `CreateClosure(env, fn_F9_onSubmit)`
 - 문자열 오퍼랜드는 `s_<문자열>`, 함수 오퍼랜드는 `fn_F<id>_<이름>`으로 표시됩니다. 라벨에 쓸 수 없는 문자는 `_`로 바꾸고(`/auth/login` → `s__auth_login`), 기호만 있는 문자열은 16진수(`=` → `s_x3d`)로 표시합니다
-- 조건 분기와 반복문은 `if`/`while`/`do-while`로 복원됩니다
+- 조건 분기와 반복문은 `if`/`while`/`do-while`로, 정수 `switch`는 `switch`로 복원됩니다. 문자열 `switch`(v97 이후)는 `StringSwitchIndex(x)`로 나오고 case마다 `case '값'` 주석이 붙습니다
+- `if (Exception() != 0)`는 `try` 안에서 예외가 나면 `catch`로 간다는 표시입니다. 실제 호출이 아니고, 위치도 근사치입니다. `Catch()`는 잡힌 예외 값입니다
+- `Call(f, this, a, b, …)`, `Construct(f, this, a, …)`는 `this`와 인자를 모두 나열합니다. `this` 포함 12개를 넘으면 `Call_MoreArgs(f, 개수, …)`로 앞의 12개만 나오니 나머지는 Listing이나 `out.hasm`에서 보세요
 - 레지스터는 모두 8바이트 값(`undefined8`)으로 다룹니다. JS 값 타입은 추적하지 않습니다
 - 객체·배열 리터럴의 내용은 디컴파일 창 맨 위 주석(`literal:`)에 있습니다
 - `Call*` 결과의 실제 대상은 Listing의 `=>F2_request` 표시나 XREF로 확인하세요
@@ -269,14 +271,17 @@ GUI 없이 프로젝트까지 한 번에 만들 수 있습니다.
 
 ```bash
 python hbcconvertghidra.py index.android.bundle
+mkdir -p "$PWD/ghidra_proj"
 
-<GHIDRA_HOME>/support/analyzeHeadless ./ghidra_proj app \
+<GHIDRA_HOME>/support/analyzeHeadless "$PWD/ghidra_proj" app \
   -import index.android.bundle.ghidra/hermes_image.bin \
   -loader BinaryLoader -processor Hermes:LE:32:v96 -noanalysis \
   -scriptPath ./ghidra_scripts \
   -postScript HermesImportDisasm.java index.android.bundle.ghidra/hermes_ghidra.json \
   -postScript HermesExportDecomp.java index.android.bundle.ghidra/decompiled.c
 ```
+
+프로젝트 폴더는 미리 만들고 절대 경로로 주세요. Ghidra 12는 `./ghidra_proj`처럼 `.`으로 시작하는 경로를 거부합니다.
 
 마지막 `-postScript`는 전 함수 의사 코드 저장입니다. 필요 없으면 빼세요. 함수 8,801개짜리 번들에서 1분 정도 걸립니다.
 
@@ -295,6 +300,7 @@ Windows는 `analyzeHeadless.bat`를 쓰고 줄바꿈 `\` 대신 `^`를 씁니다
      릴리스 태그가 있는 버전은 태그의 정의를 쓰고, 없으면 최근 커밋을 쓰니 출력의 "확인 필요"를 살펴보세요.
   2. `gen_hermes_sleigh.py -v 96,100 --ghidra ...` → 다시 복사
   3. 변환기는 같은 표를 읽으므로 따로 할 일이 없습니다. 다만 파일 헤더나 함수 헤더 형식이 바뀐 버전이면 `hbc.py`도 고쳐야 합니다
-  (기존 버전도 같이 쓰려면 `-v 96,<새버전>`처럼 함께 생성. `Hermes.ldefs`가 덮어쓰이기 때문)
-- **이 저장소를 업데이트했을 때**: 프로세서 정의가 바뀌었을 수 있으니 2장대로 다시 생성·복사하세요. 이미 만든 Ghidra 프로젝트는 임포트부터 다시 하는 것이 안전합니다.
+
+  같은 출력 폴더에 생성하면 이전에 만든 버전도 언어 목록에 남으므로 새 버전만 생성해도 됩니다.
+- **이 저장소를 업데이트했을 때**: 프로세서 정의가 바뀌었을 수 있으니 2장대로 다시 생성·복사하고, 번들 변환과 임포트부터 다시 하세요. 임포터가 `프로세서 모듈이 예전 버전입니다`라고 경고하면 모듈을 다시 만들지 않은 것입니다.
 - **삭제**: Ghidra를 끄고 `<GHIDRA_HOME>/Ghidra/Processors/Hermes` 폴더를 지웁니다.

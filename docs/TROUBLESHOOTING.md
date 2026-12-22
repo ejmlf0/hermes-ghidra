@@ -91,6 +91,13 @@ Ghidra를 켠 뒤에 그 폴더를 새로 만들었다면 Ghidra를 다시 시�
 Listing 툴바의 **Edit the Listing fields**로 필드 머리글을 열고,
 `Instruction/Data` 탭의 Mnemonic 칸, `Plate` 탭의 Plate Comment 칸을 끌어서 넓히세요.
 
+### `프로세서 모듈이 예전 버전입니다` 경고 / `switch`·`catch`·호출 인자가 안 나옴
+1.5.0 이전에 만든 프로세서 모듈이 설치돼 있습니다. 최신 `gen_hermes_sleigh.py`로 다시 만들어 복사하고 Ghidra를 재시작한 뒤,
+번들도 다시 변환해 **임포트부터 다시** 하세요. `hermes_ghidra.json`도 새 변환기로 만든 것이어야 합니다.
+
+### headless에서 `Path element starting with '.' is not permitted`
+Ghidra 12는 `./ghidra_proj` 같은 프로젝트 경로를 거부합니다. `"$PWD/ghidra_proj"`처럼 절대 경로를 쓰세요.
+
 ### 디컴파일러 창이 의미 없는 코드를 보여줌 / 문자열이 `L'@'`처럼 나옴
 저장소를 업데이트한 뒤 프로세서 모듈을 다시 만들지 않았거나, 예전 임포터로 만든 프로그램일 때 생깁니다.
 최신 `gen_hermes_sleigh.py`로 모듈을 다시 생성해 덮어쓰고 Ghidra를 재시작한 뒤, **임포트부터 다시** 하세요
@@ -103,6 +110,8 @@ Listing 툴바의 **Edit the Listing fields**로 필드 머리글을 열고,
 - `LoadParam(n)` = n번째 인자(0은 `this`), `GetGlobalObject()` = 전역 객체
 - `truthy(x)` = 조건 분기의 참/거짓 판정, `undefined()` = `undefined` 상수
 - `CreateClosure(env, fn_F9_onSubmit)` = 함수 #9를 클로저로 생성
+- `Call(f, this, a, …)` = 인자가 많은 호출, `Call_MoreArgs(f, 개수, …)` = 앞의 12개만 표시한 호출
+- `if (Exception() != 0)` = `try` 안에서 예외가 나는 경우의 분기 표시(실제 호출 아님), `Catch()` = 잡힌 예외 값
 
 ### 디컴파일 중 `Decompiler process died` / 시간 초과
 매우 큰 함수(수십 KB 이상)에서 생길 수 있습니다. Edit → Tool Options → Decompiler에서

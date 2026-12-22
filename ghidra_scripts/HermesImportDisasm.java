@@ -27,10 +27,18 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import ghidra.program.model.address.AddressSetView;
+import ghidra.program.model.lang.Register;
+import ghidra.program.model.listing.CodeUnit;
+import ghidra.program.model.listing.ProgramContext;
+
 import java.io.File;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class HermesImportDisasm extends GhidraScript {
@@ -62,6 +70,12 @@ public class HermesImportDisasm extends GhidraScript {
         }
         println("[*] functions: " + funcs.size());
 
+        // 0) 프로세서가 쓰는 컨텍스트: 호출 인자 레지스터 위치, catch 블록 주소 (디스어셈블 전에 넣어야 한다)
+        if (!setContexts(funcs, base, span)) {
+            println("[!] 경고: 프로세서 모듈이 예전 버전입니다. gen_hermes_sleigh.py 로 다시 만들어 설치하세요. "
+                + "(호출 인자·switch·catch 가 디컴파일 결과에서 빠집니다)");
+        }
+
         // 1) 함수 시작점마다 디스어셈블
         int ok = 0, fail = 0, i = 0;
         for (JsonElement e : funcs) {
@@ -74,12 +88,15 @@ public class HermesImportDisasm extends GhidraScript {
             AddressSet body = size > 0 ? new AddressSet(a, a.add(size - 1)) : null;
             DisassembleCommand cmd = new DisassembleCommand(a, body, true);
             if (cmd.applyTo(currentProgram, monitor)) ok++; else fail++;
+            disassembleBranches(f, base, span, body);
             if (++i % 5000 == 0) println("  ... disasm " + i);
         }
         println("[+] 디스어셈블: 성공=" + ok + " 실패=" + fail);
+        println("[+] 분기: switch=" + switches + " catch=" + catches);
 
         // 2) 함수·라벨·주석·북마크
-        int n = 0;
+        int n = 0, same = 0;
+        Map<Long, Long> ownerByOffset = new HashMap<>();
         for (JsonElement e : funcs) {
             monitor.checkCancelled();
             JsonObject f = e.getAsJsonObject();
@@ -89,6 +106,15 @@ public class HermesImportDisasm extends GhidraScript {
             String nm = name(f);
             Address a = base.add(off);
             String label = "F" + id + "_" + sanitize(nm);
+            Long owner = ownerByOffset.putIfAbsent(off, id);
+            if (owner != null) {
+                // Hermes 는 내용이 같은 함수의 바이트코드를 하나로 합친다. 첫 함수 이름을 유지하고 나머지는 덧붙인다.
+                createLabel(a, label, false, SourceType.USER_DEFINED);
+                String old = getPlateComment(a);
+                setPlateComment(a, (old == null ? "" : old + "\n") + "same code: #" + id + " " + nm);
+                same++;
+                continue;
+            }
             try {
                 Function fn = getFunctionAt(a);
                 if (fn == null) fn = createFunction(a, label);
@@ -139,7 +165,7 @@ public class HermesImportDisasm extends GhidraScript {
                 nm + " (" + f.get("size").getAsLong() + "B)");
             n++;
         }
-        println("[+] 함수 인덱싱=" + n);
+        println("[+] 함수 인덱싱=" + n + (same > 0 ? " (같은 코드를 공유하는 함수 " + same + "개는 라벨로 추가)" : ""));
 
         // 3) 문자열 데이터 정의
         Map<Long, Address> strAddr = new HashMap<>();
@@ -232,6 +258,82 @@ public class HermesImportDisasm extends GhidraScript {
         int nf = idSpaceLabels("fnid", fl, "fn_");
         println("[+] 디컴파일러 이름: 문자열=" + ns + " 함수=" + nf);
         println("[+] 완료.");
+    }
+
+    private int switches = 0, catches = 0;
+
+    /** 컨텍스트 레지스터를 채운다. 프로세서에 그 레지스터가 없으면(예전 모듈) false. */
+    private boolean setContexts(JsonArray funcs, Address base, long span) throws Exception {
+        Register hasframe = currentProgram.getRegister("hasframe"), top = currentProgram.getRegister("top");
+        Register intry = currentProgram.getRegister("intry"), catchto = currentProgram.getRegister("catchto");
+        Register last = currentProgram.getRegister("last");
+        if (hasframe == null || top == null || intry == null || catchto == null || last == null) return false;
+        ProgramContext ctx = currentProgram.getProgramContext();
+        for (JsonElement e : funcs) {
+            monitor.checkCancelled();
+            JsonObject f = e.getAsJsonObject();
+            long off = f.get("offset").getAsLong(), size = f.get("size").getAsLong();
+            if (off < 0 || size <= 0 || off + size - 1 > span) continue;
+            Address a = base.add(off);
+            if (f.has("this_reg") && !f.get("this_reg").isJsonNull()) {
+                Address end = a.add(size - 1);
+                ctx.setValue(hasframe, a, end, BigInteger.ONE);
+                ctx.setValue(top, a, end, BigInteger.valueOf(f.get("this_reg").getAsLong()));
+            }
+            if (f.has("noreturn_end") && !f.get("noreturn_end").isJsonNull()) {
+                Address at = base.add(f.get("noreturn_end").getAsLong());
+                ctx.setValue(last, at, at, BigInteger.ONE);
+            }
+            if (!f.has("catches")) continue;
+            for (JsonElement c : f.getAsJsonArray("catches")) {
+                Address at = base.add(c.getAsJsonArray().get(0).getAsLong());
+                Address to = base.add(c.getAsJsonArray().get(1).getAsLong());
+                ctx.setValue(catchto, at, at, BigInteger.valueOf(to.getOffset()));
+                ctx.setValue(intry, at, at, BigInteger.ONE);
+            }
+        }
+        return true;
+    }
+
+    /** 점프 테이블의 case 와 catch 블록을 디스어셈블하고, switch 참조와 주석을 단다. */
+    private void disassembleBranches(JsonObject f, Address base, long span, AddressSetView body) throws Exception {
+        List<Address> starts = new ArrayList<>();
+        ReferenceManager rm = currentProgram.getReferenceManager();
+        if (f.has("catches")) {
+            Map<Long, Boolean> seen = new HashMap<>();
+            for (JsonElement c : f.getAsJsonArray("catches")) {
+                long t = c.getAsJsonArray().get(1).getAsLong();
+                if (t < 0 || t > span || seen.put(t, true) != null) continue;
+                starts.add(base.add(t));
+                addPreComment(base.add(t), "catch");
+                catches++;
+            }
+        }
+        if (f.has("switches")) {
+            for (JsonElement e : f.getAsJsonArray("switches")) {
+                JsonObject sw = e.getAsJsonObject();
+                Address from = base.add(sw.get("addr").getAsLong());
+                boolean str = sw.get("string").getAsBoolean();
+                for (JsonElement c : sw.getAsJsonArray("cases")) {
+                    long t = c.getAsJsonArray().get(1).getAsLong();
+                    if (t < 0 || t > span) continue;
+                    Address to = base.add(t);
+                    starts.add(to);
+                    rm.addMemoryReference(from, to, RefType.COMPUTED_JUMP, SourceType.USER_DEFINED, CodeUnit.MNEMONIC);
+                    if (str) addPreComment(to, "case " + c.getAsJsonArray().get(0).getAsString());
+                }
+                switches++;
+            }
+        }
+        for (Address s : starts) {
+            if (getInstructionAt(s) == null) new DisassembleCommand(s, body, true).applyTo(currentProgram, monitor);
+        }
+    }
+
+    private void addPreComment(Address a, String text) {
+        String old = getPreComment(a);
+        if (old == null) setPreComment(a, text);
+        else if (!(", " + old + ", ").contains(", " + text + ", ")) setPreComment(a, old + ", " + text);
     }
 
     /** id 공간(strs/fnid)에 블록을 만들고 id 주소마다 이름 라벨을 붙인다. 공간이 없는 구버전 프로세서면 0. */

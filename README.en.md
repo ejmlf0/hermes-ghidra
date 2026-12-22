@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)
-![Ghidra 11.x](https://img.shields.io/badge/Ghidra-11.x-red.svg)
+![Ghidra 11.x | 12.x](https://img.shields.io/badge/Ghidra-11.x%20%7C%2012.x-red.svg)
 ![HBC v51–v99](https://img.shields.io/badge/HBC-v51%E2%80%93v99-informational.svg)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 
@@ -120,13 +120,14 @@ tools/extract_opcodes.py                extracts/adds opcode tables from Hermes 
 examples/demo_app.js                    demo app (dummy)
 examples/sample.js                      minimal test dummy
 examples/output/                        demo_app outputs (json, hasm, decompiled code)
+tests/                                  regression tests and dummy test bundles
 docs/                                   example, usage guide, troubleshooting, screenshots
 ```
 
 ## Requirements
 
 - Python 3.8+ (no extra packages)
-- Ghidra 11.x with JDK 21 (tested on Ghidra 11.3.2)
+- Ghidra 11.x or 12.x with JDK 21 (tested on Ghidra 11.3.2 and 12.1.4)
 
 ## How it works and limitations
 
@@ -136,7 +137,12 @@ docs/                                   example, usage guide, troubleshooting, s
   - Destination registers are assigned; constants are passed as arguments. Meaningless operands such as the cache index of `*ById` are dropped.
   - Conditional branches become `if` via a comparison (`JLess` → `Less(a,b)`, `JmpFalse` → `truthy(x)`); `Ret` returns a value.
   - String and function IDs point into dedicated address spaces (`strs`, `fnid`) that the importer labels, so the decompiler shows `s_validatePin`, `fn_F9_onSubmit`.
-  - JS value types, closure environment variables (`LoadFromEnvironment`) and exception flow are not tracked. The goal is not to recover JavaScript syntax but to read control flow and data use quickly inside Ghidra.
+  - `switch` (the `SwitchImm` family) is recovered from the bundle's jump tables. For string switches (v97+), each case target carries a `case 'value'` comment.
+  - Calls that pass arguments in registers at the end of the frame (`Call`, `Construct`, `CallBuiltin`, …) list them too: `Call(f, this, a, b, …)`. Beyond 12 arguments (including `this`) a decompiler limit applies, and the output is `Call_MoreArgs(f, count, first 12)`. `CallWithNewTargetLong` shows only the argument count.
+  - `try`/`catch` is an approximation. To keep `catch` blocks in the output, an `if (Exception()) goto catch` edge is added at the start of the `try` and wherever a value changes inside it. `Exception()` is not a real call; `Catch()` is the caught value.
+  - Generators continue past `yield` through a `SaveGenerator()` branch. From v97 on they appear as code comparing a state number.
+  - The importer (`HermesImportDisasm.java`) supplies this information. Without it, `catch` blocks and frame arguments do not appear.
+  - JS value types and closure environment variables (`LoadFromEnvironment`) are not tracked. The goal is not to recover JavaScript syntax but to read control flow and data use quickly inside Ghidra.
 - Cross-references are computed by the converter from the disassembly and registered by the importer. String and closure references are exact; calls other than `CallDirect` are inferred.
 
 <details>
@@ -149,33 +155,34 @@ docs/                                   example, usage guide, troubleshooting, s
 
 </details>
 
-- Supported versions are the 27 HBC versions between v51 and v99 that Hermes actually released. New versions are added from Hermes sources with `tools/extract_opcodes.py`; the converter and the processor share the same table.
+- Supported versions are the 31 HBC versions listed below, between v51 and v99, including every version found at a Hermes release tag. No runnable compiler was found for v51, so it follows the Hermes sources only. New versions are added from Hermes sources with `tools/extract_opcodes.py`; the converter and the processor share the same table.
 
 <details>
-<summary>All supported HBC versions (27)</summary>
+<summary>All supported HBC versions (31)</summary>
 
-v51, 58, 59, 61, 62, 68, 69, 70, 72, 73, 76, 80, 81, 82, 83, 84, 85, 86, 87, 89, 90, 92, 95, 96, 97, 98, 99
+v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85, 86, 87, 89, 90, 92, 94, 95, 96, 97, 98, 99
 
 </details>
 
 ## Verification
 
-- Zero disassembly or decompilation failures across 7 Hermes compiler versions and bundles of up to 8,801 functions. Conversion takes about 3 seconds.
+- On a bundle of react-dom, lodash and others (v96, v98, v99; 59k–81k instructions): 0 missing or misnamed instructions and 0 decompilation failures.
+- [Regression tests](tests/README.md) check that `switch`, `try`/`catch`, calls with many arguments, `delete` and generators come out right in the decompiler. Zero failures does not mean every detail is exact, so check important findings against `out.hasm`.
 
 <details>
 <summary>Details</summary>
 
-- slaspecs for every version from v51 to v99 pass the Ghidra 11.3.2 sleigh compiler.
+- slaspecs for all 31 versions pass the sleigh compilers of Ghidra 11.3.2 and 12.1.4.
+- The regression tests decompile bundles of 11 versions (v59–v99) in both Ghidra versions and check the contents.
 - `examples/demo_app.js` and `examples/sample.js`, compiled with hermesc (hermes-compiler 0.17.0, HBC v96), checked in the GUI and headless:
   - 0 disassembly failures at function entry points
   - re-running Ghidra auto-analysis after the importer produces no errors
 - Bundles built by 7 different Hermes compilers (v76, 83, 84, 89, 96, 98, 99):
   - functions, instructions and operands from `hbc.py` match hermes-dec 100% (hermes-dec used for cross-checking only)
-  - instruction addresses and names in Ghidra match 100%
   - every function decompiles in the Ghidra decompiler (0 failures)
 - A synthetic bundle with 8,801 functions (328k instructions): 3-second conversion and successful decompilation of every function on v76, 89, 98 and 99. 67k string references and 25k call references created; call targets for 21 sampled functions all match the source
 - A 130 KB function and large literal buffers (overflow header format) parse and decompile
-- Opcode tables were extracted from `BytecodeList.def` at Hermes release tags; all 27 versions match hermes-dec's tables in names, numbers and operands
+- Opcode tables were extracted from `BytecodeList.def` at Hermes release tags; the 27 versions other than v60, 71, 74 and 94 also match hermes-dec's tables in names, numbers and operands
 
 </details>
 
@@ -194,7 +201,7 @@ Several Hermes analysis tools already exist. This one targets "in Ghidra, across
 
 **How this differs**
 
-- **Versions**: processors (with p-code) for 27 versions from v51 to v99, generated from opcode tables extracted from Hermes sources. HermesLoader targets v96.
+- **Versions**: processors (with p-code) for 31 versions from v51 to v99, generated from opcode tables extracted from Hermes sources. HermesLoader targets v96.
 - **Setup**: no Ghidra extension build (Gradle/Eclipse) and no Python packages; run a script and copy a folder.
 - **Assessment-oriented annotations and xrefs**: per-function strings, object/array literals and closure relations, plus string, closure and (partly inferred) call references.
 - **Limitation**: decompiler output shows Hermes operations as calls. If you need code close to the original JavaScript, a dedicated decompiler such as hermes-decomp is a better fit.

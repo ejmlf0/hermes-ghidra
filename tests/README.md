@@ -1,0 +1,27 @@
+# 테스트
+
+```bash
+# Ghidra 없이 (파서, 제어 흐름 분석, 변환기, 프로세서 생성기). 몇 초
+python -m unittest tests/test_convert.py -v
+
+# 실제 Ghidra 로 디컴파일해 내용 확인. 1~2분
+python processor/gen_hermes_sleigh.py --all -o <GHIDRA_HOME>/Ghidra/Processors/Hermes --ghidra <GHIDRA_HOME>
+GHIDRA_HOME=<GHIDRA_HOME> python -m unittest tests/test_ghidra.py -v
+```
+
+`GHIDRA_HOME`이 없으면 두 번째 테스트는 건너뜁니다. `JOBS=4`처럼 동시에 돌릴 Ghidra 수를 정할 수 있습니다(기본 3).
+GitHub Actions(`.github/workflows/test.yml`)에서도 Ghidra 11.3.2와 12.1.4로 같은 테스트를 돌립니다.
+
+## 테스트 번들
+
+`fixtures/`의 `.hbc`는 이 폴더의 `probe.js`, `probe_gen.js`를 이 폴더에서 `-O -emit-binary -out <출력> <입력>`으로 컴파일한 더미입니다.
+`.js`를 고치면 같은 컴파일러로 모두 다시 만드세요. 원본의 해시가 번들에 들어가므로 주석만 바꿔도 파일이 달라집니다.
+
+| HBC | 컴파일러 (npm) |
+|---|---|
+| v59, v60, v62, v71 | `hermes-engine` 0.1.0, 0.1.1, 0.2.1, 0.3.0 |
+| v74, v76, v84 | `hermes-engine` 0.5.1, 0.7.2, 0.11.0 |
+| v94 | `react-native` 0.72 (`sdks/hermesc`) |
+| v96, v98, v99 | `hermes-compiler` 0.17.0, 250829098.0.19, 260318099.0.9 |
+
+v59 컴파일러는 제너레이터를 지원하지 않아 `probe_gen`이 없습니다.

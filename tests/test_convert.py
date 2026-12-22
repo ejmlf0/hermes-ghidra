@@ -1,0 +1,190 @@
+"""Ghidra 없이 도는 테스트: 파서, 제어 흐름 분석, 변환기, 프로세서 생성기.
+
+    python -m unittest discover -s tests
+"""
+import contextlib
+import glob
+import io
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+import hbc  # noqa: E402
+from hbc import HBCError, HBCFile  # noqa: E402
+
+FIXTURES = sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_v*.hbc")))
+GEN_FIXTURES = sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_gen_v*.hbc")))
+
+
+def convert(path, out):
+    return subprocess.run([sys.executable, os.path.join(ROOT, "hbcconvertghidra.py"), path, "-o", out],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+
+
+class Probe(unittest.TestCase):
+    def each(self):
+        self.assertTrue(FIXTURES)
+        for p in FIXTURES:
+            f = HBCFile(p)
+            with self.subTest(version=f.version):
+                yield f, {fn.name: fn for fn in f.functions}
+
+    def test_every_function_disassembles_to_its_end(self):
+        for p in FIXTURES + GEN_FIXTURES:
+            f = HBCFile(p)
+            for fn in f.functions:
+                with self.subTest(file=os.path.basename(p), function=fn.name):
+                    last = f.disassemble(fn)[-1]
+                    self.assertEqual(last.offset + last.size, fn.size)
+
+    def test_names_and_string_kinds(self):
+        for f, fns in self.each():
+            self.assertLessEqual({"manyArgs", "newBox", "delProp", "intSwitch", "strSwitch", "nestedTry"}, set(fns))
+            kinds = dict(zip(f.strings, f.string_is_identifier))
+            self.assertEqual(len(f.strings), len(f.string_is_identifier))
+            self.assertTrue(kinds["token"] or f.version >= 97)   # v97 부터 delete 는 문자열 상수로 컴파일된다
+            self.assertTrue(kinds["manyArgs"])
+            self.assertFalse(kinds["boxarg"])
+
+    def test_frame_call_arguments(self):
+        """프레임으로 넘기는 인자의 레지스터 위치를 상수 로드와 대조한다."""
+        for f, fns in self.each():
+            fn = fns["manyArgs"]
+            regs, top = {}, f.this_reg(fn)
+            for ins in f.disassemble(fn):
+                v = [x for _, x, _ in ins.operands]
+                if ins.name == "LoadConstString":
+                    regs[v[0]] = f.strings[v[1]]
+                elif ins.name == "Call":
+                    got = [regs.get(top - k) for k in range(1, v[2])]
+                    self.assertEqual(got, ["alpha", "bravo", "charlie", "delta", "echo"])
+                    break
+            else:
+                self.fail("Call 이 없음")
+
+    def test_int_switch_table(self):
+        for f, fns in self.each():
+            code = f.disassemble(fns["intSwitch"])
+            at = {i.offset: i for i in code}
+            sw = [i for i in code if i.name in hbc.SWITCH_OPS]
+            self.assertEqual(len(sw), 1)
+            default, cases = f.switch_table(fns["intSwitch"], sw[0])
+            text = {k: f.strings[at[t].operands[1][1]] for k, t in cases}
+            self.assertEqual(text, {i: "n%d" % i for i in range(12)})
+            self.assertEqual(f.strings[at[default].operands[1][1]], "other")
+
+    def test_string_switch_table(self):
+        seen = 0
+        for f, fns in self.each():
+            code = f.disassemble(fns["strSwitch"])
+            at = {i.offset: i for i in code}
+            for sw in (i for i in code if i.name == "StringSwitchImm"):
+                seen += 1
+                _, cases = f.switch_table(fns["strSwitch"], sw)
+                text = {f.strings[k]: f.strings[at[t].operands[1][1]] for k, t in cases}
+                self.assertEqual(text, {"k%02d" % i: "v%02d" % i for i in range(12)})
+        self.assertTrue(seen)
+
+    def test_catch_points(self):
+        for f, fns in self.each():
+            for name in ("tryCatch", "nestedTry"):
+                fn = fns[name]
+                code = f.disassemble(fn)
+                at = {i.offset: i.name for i in code}
+                table = f.exception_handlers(fn)
+                self.assertTrue(table)
+                points = f.catch_points(fn, code)
+                self.assertTrue(points)
+                for _, _, target in table:
+                    self.assertEqual(at[target], "Catch")
+                for a, t in points:
+                    self.assertIn(a, at)
+                    self.assertEqual(next(h for s, e, h in table if s <= a < e), t)
+
+    def test_register_effects(self):
+        for f, fns in self.each():
+            name = "delVal"
+            ins = next(i for i in f.disassemble(fns[name]) if i.name.startswith("DelBy"))
+            reads, writes = f.reg_effects(fns[name], ins)
+            self.assertEqual(writes, {ins.operands[0][1]})
+            self.assertEqual(reads, {ins.operands[1][1], ins.operands[2][1]})
+
+
+class Damaged(unittest.TestCase):
+    """손상된 파일은 파이썬 예외가 아니라 HBCError(안내 문구)로 끝나야 한다."""
+
+    def check(self, data, msg):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "bad.hbc")
+            with open(p, "wb") as fp:
+                fp.write(data)
+            try:
+                f = HBCFile(p)
+                for fn in f.functions:
+                    code = f.disassemble(fn)
+                    f.catch_points(fn, code)
+            except HBCError:
+                pass
+            r = convert(p, os.path.join(d, "out"))
+            self.assertNotIn(b"Traceback", r.stdout, msg)
+
+    def test_truncated(self):
+        with open(FIXTURES[-1], "rb") as fp:
+            data = fp.read()
+        for n in (0, 8, 12, 60, 127, 128, 200, len(data) // 2, len(data) - 40):
+            self.check(data[:n], "길이 %d" % n)
+
+    def test_corrupted_words(self):
+        for p in (FIXTURES[0], FIXTURES[-1]):
+            with open(p, "rb") as fp:
+                data = fp.read()
+            for off in list(range(32, 104, 4)) + list(range(128, 176, 4)):
+                bad = bytearray(data)
+                struct.pack_into("<I", bad, off, 0xFFFFFFF0)
+                self.check(bytes(bad), "%s +%d" % (os.path.basename(p), off))
+
+
+class Demo(unittest.TestCase):
+    def test_converter_output(self):
+        for p in FIXTURES:
+            with self.subTest(file=os.path.basename(p)), tempfile.TemporaryDirectory() as d:
+                r = convert(p, d)
+                self.assertEqual(r.returncode, 0, r.stdout)
+                with open(os.path.join(d, "hermes_ghidra.json"), encoding="utf-8") as fp:
+                    meta = json.load(fp)
+                fns = {f["name"]: f for f in meta["functions"]}
+                self.assertEqual(len(fns["intSwitch"]["switches"][0]["cases"]), 12)
+                self.assertTrue(fns["tryCatch"]["catches"])
+
+
+class Processor(unittest.TestCase):
+    def test_table_covers_released_versions(self):
+        """Hermes 릴리스 태그에 있는 HBC 버전."""
+        released = {51, 58, 59, 60, 62, 71, 74, 76, 83, 84, 85, 89, 90, 94, 96, 98, 99}
+        self.assertLessEqual(released, {int(v) for v in hbc.opcode_table()})
+
+    def test_generates_all_versions(self):
+        sys.path.insert(0, os.path.join(ROOT, "processor"))
+        import gen_hermes_sleigh as gen
+        for v in gen.known_versions():
+            with self.subTest(version=v), contextlib.redirect_stdout(io.StringIO()):
+                text, n = gen.gen_slaspec(v)
+                self.assertTrue(text.isascii() if hasattr(text, "isascii") else True,
+                                "Java sleigh 컴파일러는 ASCII 가 아닌 주석에서 실패한다")
+                ops = {m for m in re.findall(r"^:(\w+)", text, re.M)}
+                # 네이티브 디컴파일러의 연산당 입력 한계 16 (연산 번호 포함)
+                for args in re.findall(r"\b[A-Z]\w*\(([^()]*)\);", text):
+                    self.assertLessEqual(len(args.split(",")) + 1, 16, args)
+                self.assertEqual(ops, {e[0] for e in hbc.opcode_table()[str(v)]["opcodes"]})
+
+
+if __name__ == "__main__":
+    unittest.main()

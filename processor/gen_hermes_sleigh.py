@@ -24,13 +24,25 @@ opcode 표는 Meta Hermes(MIT) 소스의 BytecodeList.def 에서 추출한 것�
   - Ret            -> return
   - Jmp/JmpLong    -> 무조건 분기
   - 그 밖의 J* 분기 -> 조건 분기 (fall-through 유지, Function Graph 가 올바르게 그려짐)
-  - 나머지 opcode 의 p-code 는 비어 있다 (디스어셈블·그래프용, 디컴파일용 아님).
+  - 나머지 opcode 는 이름 그대로의 사용자 정의 연산(pcodeop) 호출로 표현한다.
+  - *SwitchImm     -> 점프 테이블을 읽는 간접 분기 (디컴파일러가 switch 로 복원)
+  - SaveGenerator  -> 재개 지점으로 가는 조건 분기 (yield)
+  - 인자를 프레임 끝 레지스터로 넘기는 호출(Call, Construct, CallBuiltin 등)과 try/catch 는
+    명령만 봐서는 알 수 없으므로, 임포터가 컨텍스트 레지스터에 넣어 주는 값을 쓴다.
+      hasframe/top : 이 함수가 호출할 때 this 를 넣는 레지스터 번호
+      intry/catchto: 이 명령 앞에서 예외가 나면 갈 catch 블록 주소
+      last         : 돌아오지 않는 호출로 끝나는 함수의 마지막 명령 (뒤로 흐르지 않게 막는다)
+    값이 없으면(임포터를 돌리지 않으면) 인자 개수만 표시한다.
 """
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from hbc import EXTRA_WRITES, FRAME_CALLS, IN_OUT_DST, SWITCH_OPS, has_dst  # noqa: E402
 
 TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hermes_opcodes.json")
 
@@ -64,13 +76,10 @@ def load_opcodes(ver):
     return out
 
 
-# 목적지 레지스터를 쓰지 않는(첫 Reg8 이 입력인) 명령 접두사
-NO_DST = ("Put", "Jmp", "J", "Ret", "Throw", "StoreTo", "Store", "DeclareGlobalVar",
-          "Debugger", "AsyncBreakCheck", "ProfilePoint", "Unreachable", "SwitchImm",
-          "UIntSwitchImm", "StringSwitchImm", "DelBy", "Define", "CompleteGenerator",
-          "StartGenerator", "ResumeGenerator", "SaveGenerator", "IteratorClose",
-          "ThrowIfEmpty", "ThrowIfUndefinedInst", "ThrowIfHasRestrictedGlobalProperty",
-          "CacheNewObject", "PutOwn")
+# 프레임 인자를 모두 나열하는 최대 개수(this 포함). 넘으면 "이름_MoreArgs(인자 개수, 앞쪽 인자...)" 로 표시한다.
+# Ghidra 11.3.2 네이티브 디컴파일러는 p-code 연산 하나의 입력이 16개를 넘으면 초기화되지 않은 메모리를 읽고 죽는다.
+# CALLOTHER 는 연산 번호가 입력 하나를 차지하므로, 나머지(호출 대상, new.target, 인자 개수)를 합쳐 16개가 넘지 않게 한다.
+MAX_FRAME_ARGS = 12
 CONST_OPS = {"LoadConstUndefined": "undefined", "LoadConstNull": "null", "LoadConstTrue": "true",
              "LoadConstFalse": "false", "LoadConstEmpty": "empty"}
 
@@ -100,6 +109,8 @@ def cond_jump(name):
         return "truthy", True
     if n == "JmpUndefined":
         return "isUndefined", False
+    if n.startswith("Jmp"):                     # JmpTypeOfIs, JmpBuiltinIs 등
+        return n[3:], False
     n = n[1:]                                   # J 제거
     neg = n.startswith("Not")
     if neg:
@@ -118,7 +129,7 @@ def is_cache_index(name, ops, i):
     return ("ById" in name and ops[i] == "UInt8" and i == 2 and len(ops) == 4)
 
 
-def semantics(name, ops, fields, pcodeops, meanings=None):
+def semantics(name, ops, fields, pcodeops, meanings=None, frame_args=None, more_args=False):
     """명령의 p-code. 값은 8바이트 레지스터, JS 연산은 사용자 정의 pcodeop 호출로 표현한다.
     상수 오퍼랜드는 4바이트 이상 임시값으로 넘겨, 디컴파일러가 숫자(와 equate 이름)로 보이게 한다."""
 
@@ -126,14 +137,14 @@ def semantics(name, ops, fields, pcodeops, meanings=None):
         pcodeops.add(n)
         return n
 
-    has_dst = bool(ops) and ops[0] == "Reg8" and not name.startswith(NO_DST)
+    dst = has_dst(name, ops)
     pre = []
 
     meanings = meanings or [None] * len(ops)
 
     def val(i):
         t = ops[i]
-        if t == "Reg8":
+        if t in ("Reg8", "Reg32"):
             return fields[i]
         space = {"string_id": "strs", "function_id": "fnid"}.get(meanings[i])
         if space:
@@ -186,8 +197,49 @@ def semantics(name, ops, fields, pcodeops, meanings=None):
         return emit("%s = %s(%s);" % (fields[0], op("BigInt"), v))
     if name == "Throw":
         return "%s(%s); return [pc];" % (op("Throw"), fields[0])
+    if name == "Unreachable":
+        return "%s(); return [pc];" % op("Unreachable")
+    if name in SWITCH_OPS:
+        # fields: 표 주소와 기본 분기는 하위 테이블(jt*, rel32_*)이 절대 주소로 계산한다
+        if name == "StringSwitchImm":
+            table, default, step, off = fields[2], fields[3], 8, 4
+            first = "local n:4 = %s; local i:4 = %s(%s);" % (fields[4], op("StringSwitchIndex"), fields[0])
+            guard = "if (i >= n) goto %s;" % default
+        else:
+            table, default, step, off = fields[1], fields[2], 4, 0
+            first = "local v:4 = %s(%s); local i:4 = v - %s;" % (op("SwitchIndex"), fields[0], fields[3])
+            guard = "if (i > %s - %s) goto %s;" % (fields[4], fields[3], default)
+        return ("%s %s local p:4 = %s + i * %d + %d; local o:4 = *[ram]:4 p; "
+                "local t:4 = inst_start + o; goto [t];" % (first, guard, table, step, off))
+    if name.startswith("SaveGenerator"):
+        return "local c:1 = %s(); if (c != 0) goto %s;" % (op("SaveGenerator"), fields[0])
+    if name == "ResumeGenerator":
+        return "%s = %s(); %s = %s();" % (fields[0], op("ResumeGenerator"), fields[1], op("ResumeIsReturn"))
+    if name == "MovLong":
+        return "%s = %s;" % (fields[0], fields[1])
+    if name in EXTRA_WRITES:
+        # 결과가 여럿인 명령: 첫 결과를 구한 뒤 나머지 레지스터를 "이름_출력" 연산으로 갱신한다
+        outs = {i: rd for i, rd in EXTRA_WRITES[name]}
+        ins_ = [i for i in range(1, len(ops)) if outs.get(i, True)]
+        body = " ".join("local a%d:8 = %s;" % (i, fields[i]) for i in ins_)
+        body += " local d:8 = %s(%s);" % (op(name), ", ".join("a%d" % i for i in ins_))
+        label = {("IteratorBegin", 1): "IteratorSource", ("IteratorNext", 1): "IteratorState",
+                 ("GetPNameList", 2): "PNameIndex", ("GetPNameList", 3): "PNameSize",
+                 ("GetNextPName", 3): "PNameIndex"}
+        for i, rd in EXTRA_WRITES[name]:
+            body += " %s = %s(%s);" % (fields[i], op(label[(name, i)]), "a%d, d" % i if rd else "d")
+        return body + " %s = d;" % fields[0]
     pn = pcode_name(name)
-    if has_dst:
+    if frame_args is not None:
+        ac = FRAME_CALLS[name]
+        head = [val(i) for i in range(1, len(ops)) if i != ac]
+        if more_args:
+            head.append(val(ac))
+            pn += "_MoreArgs"
+        return emit("%s = %s(%s);" % (fields[0], op(pn), ", ".join(head + frame_args)))
+    if dst and name.startswith(IN_OUT_DST):
+        return "%s = %s(%s);" % (fields[0], op(pn), fields[0])
+    if dst:
         a_ = args(range(1, len(ops)))
         return emit("%s = %s(%s);" % (fields[0], op(pn), a_))
     a_ = args(range(len(ops)))
@@ -206,23 +258,35 @@ def gen_slaspec(ver):
     a("define alignment=1;")
     a("define space ram type=ram_space size=4 default;")
     a("define space register type=register_space size=4;")
-    a("define space strs type=ram_space size=4;   # 문자열 id 공간 (주소 = string_id)")
-    a("define space fnid type=ram_space size=4;   # 함수 id 공간 (주소 = function_id)")
+    a("define space strs type=ram_space size=4;   # address = string_id")
+    a("define space fnid type=ram_space size=4;   # address = function_id")
     a("define register offset=0x0 size=4 [ pc sp ];")
     a("define register offset=0x10 size=8 [ rv ];")
     a("define register offset=0x1000 size=8 [ %s ];" % regs)
     a("")
+    a("define register offset=0x100 size=12 [ ctx ];")
+    a("# filled in by HermesImportDisasm.java")
+    a("define context ctx hasframe=(0,0) noflow intry=(1,1) noflow last=(2,2) noflow top=(32,63) noflow catchto=(64,95) noflow;")
+    a("")
     a("define token opc (8) op=(0,7);")
     for k in range(max_ops):
-        a("define token tb%d (8)  R%d=(0,7) B%d=(0,7) SB%d=(0,7) signed;" % (k, k, k, k))
+        a("define token tb%d (8)  R%d=(0,7) B%d=(0,7) SB%d=(0,7) signed NB%d=(0,7);" % (k, k, k, k, k))
         a("define token th%d (16) H%d=(0,15);" % (k, k))
-        a("define token tw%d (32) W%d=(0,31) SW%d=(0,31) signed;" % (k, k, k))
+        a("define token tw%d (32) W%d=(0,31) SW%d=(0,31) signed NW%d=(0,31);" % (k, k, k, k))
         a("define token tq%d (64) Q%d=(0,63);" % (k, k))
     a("")
     a("attach variables [ %s ] [ %s ];" % (" ".join("R%d" % k for k in range(max_ops)), regs))
     a("")
     a("rel8:  reloc is SB0 [ reloc = inst_start + SB0; ] { export *[ram]:1 reloc; }")
     a("rel32: reloc is SW0 [ reloc = inst_start + SW0; ] { export *[ram]:1 reloc; }")
+    for k in range(1, max_ops):
+        a("rel32_%d: reloc is SW%d [ reloc = inst_start + SW%d; ] { export *[ram]:1 reloc; }" % (k, k, k))
+        a("jt%d: tbl is W%d [ tbl = (inst_start + W%d + 3) $and 0xfffffffc; ] { export *[const]:4 tbl; }" % (k, k, k))
+    for k in range(max_ops):
+        a("wr%d: off is W%d [ off = 0x1000 + W%d * 8; ] { export *[register]:8 off; }" % (k, k, k))
+    a("catchdst: reloc is catchto [ reloc = catchto + 0; ] { export *[ram]:1 reloc; }")
+    for k in range(MAX_FRAME_ARGS):
+        a("arg%d: off is top [ off = 0x1000 + (top - %d) * 8; ] { export *[register]:8 off; }" % (k, k))
     a("")
 
     body_lines = []
@@ -234,8 +298,14 @@ def gen_slaspec(ver):
                 field = "rel8"
             elif k == 0 and t == "Addr32":
                 field = "rel32"
+            elif t == "Addr32":
+                field = "rel32_%d" % k
+            elif name in SWITCH_OPS and k == (2 if name == "StringSwitchImm" else 1):
+                field = "jt%d" % k
             elif t == "Reg8":
                 field = "R%d" % k
+            elif t == "Reg32":
+                field = "wr%d" % k
             elif SIZES[t] == 1:
                 field = ("SB%d" if t in SIGNED else "B%d") % k
             elif SIZES[t] == 2:
@@ -245,21 +315,54 @@ def gen_slaspec(ver):
             else:
                 field = "Q%d" % k
             disp.append(field)
-            match.append(field)
-        d = ", ".join(disp)
+            match.append(field if t != "Reg32" else "W%d & %s" % (k, field))
+        # Reg32 는 레지스터 번호로 표시한다 (하위 테이블 wr* 의 표시값은 내부 주소)
+        d = ", ".join('"r"^W%d' % k if t == "Reg32" else disp[k] for k, t in enumerate(ops))
         m = " ; ".join(match)
         body = semantics(name, ops, disp, pcodeops, meanings)
-        body_lines.append(":%s %s is %s { %s }" % (name, d, m, body))
+        if name not in FRAME_CALLS:
+            body_lines.append(":%s %s is %s { %s }" % (name, d, m, body))
+            continue
+        # 프레임 인자 호출: 인자 개수마다 생성자를 하나씩 만들어 인자 레지스터를 나열한다
+        ac = FRAME_CALLS[name]
+        body_lines.append(":%s %s is hasframe=0 & %s { %s }" % (name, d, m, body))
+        first = 1 if name.startswith("CallBuiltin") else 0       # this 는 항상 undefined 라 프레임에 쓰지 않는다
+        for argc in list(range(MAX_FRAME_ARGS + 1)) + [None]:
+            ks = range(first, MAX_FRAME_ARGS if argc is None else argc)
+            pat = list(match)
+            tail = "".join(" & arg%d" % k for k in ks)
+            pat[ac + 1] = (disp[ac] if argc is None else "%s & N%s=%d" % (disp[ac], disp[ac], argc)) + tail
+            body = semantics(name, ops, disp, pcodeops, meanings, ["arg%d" % k for k in ks], argc is None)
+            body_lines.append(":%s %s is hasframe=1 & %s { %s }" % (name, d, " ; ".join(pat), body))
+    pcodeops.add("Exception")
     for n in sorted(pcodeops):
         a("define pcodeop %s;" % n)
     a("")
+    a("# last instruction of a function that ends in a call which never returns")
+    a(":^instruction is last=1 & instruction [ last=0; ] { build instruction; return [pc]; }")
+    a("# inside try: add a flow edge to the catch block before the instruction")
+    a(":^instruction is last=0 & intry=1 & catchdst & instruction [ intry=0; ] "
+      "{ local e:1 = Exception(); if (e != 0) goto catchdst; build instruction; }")
+    a("with : last=0 & intry=0 {")
+    text = "\n".join(body_lines)
+    L[:] = [ln for ln in L if not re.match(r"(rel32_|jt|wr)\d+:", ln)
+            or re.search(r"\b%s\b" % ln.split(":")[0], text)]        # 쓰지 않는 하위 테이블은 뺀다
     L.extend(body_lines)
+    a("}")
     return "\n".join(L) + "\n", len(insns)
 
 
 PSPEC = """<?xml version="1.0" encoding="UTF-8"?>
 <processor_spec>
   <programcounter register="pc"/>
+  <register_data>
+    <register name="ctx" hidden="true"/>
+    <register name="hasframe" hidden="true"/>
+    <register name="intry" hidden="true"/>
+    <register name="last" hidden="true"/>
+    <register name="top" hidden="true"/>
+    <register name="catchto" hidden="true"/>
+  </register_data>
 </processor_spec>
 """
 
@@ -292,7 +395,7 @@ def ldefs(vers):
     items = []
     for v in vers:
         items.append("""  <language processor="Hermes" endian="little" size="32" variant="v{v}"
-            version="1.0" slafile="Hermes{v}.sla" processorspec="Hermes{v}.pspec"
+            version="1.1" slafile="Hermes{v}.sla" processorspec="Hermes{v}.pspec"
             id="Hermes:LE:32:v{v}">
     <description>React Native Hermes bytecode v{v}</description>
     <compiler name="default" spec="Hermes{v}.cspec" id="default"/>
@@ -388,7 +491,6 @@ def main():
                 fp.write(body)
         print("[+] v%d: %d opcodes" % (v, n))
     # 같은 출력 폴더에 이전에 만든 버전도 언어 목록에 남긴다 (-v 96 뒤에 -v 89 를 돌려도 둘 다 보이도록)
-    import re
     known = set(known_versions())
     present = set(vers)
     for f in os.listdir(lang):

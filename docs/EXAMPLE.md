@@ -11,7 +11,7 @@
 | 등급별 이체 한도 (클라이언트 하드코딩) | `transferLimit` |
 | 로그인 요청 생성 | `LoginScreen.prototype.onSubmit` (익명 함수) |
 
-화면은 모두 Ghidra 11.3.2에서 실제로 캡처했습니다.
+화면은 모두 Ghidra 11.3.2에서 실제로 캡처했습니다. 1.5.0에서 임포터 콘솔에 추가된 `분기: switch= catch=` 줄은 화면에 없습니다.
 
 ---
 
@@ -66,11 +66,16 @@ python hbcconvertghidra.py demo_app.hbc
   ],
   "assigned_names": [
     "isJailbroken"
-  ]
+  ],
+  "this_reg": 6,
+  "switches": [],
+  "catches": [],
+  "noreturn_end": null
 }
 ```
 
 `strings`는 함수 안에서 쓰는 문자열 상수이고, `literals`는 객체·배열 리터럴(`NewObjectWithBuffer`, `NewArrayWithBuffer`)의 내용입니다.
+`this_reg`(호출할 때 `this`를 넣는 레지스터), `switches`(점프 테이블), `catches`(예외 분기), `noreturn_end`(돌아오지 않는 호출로 끝나는 함수의 마지막 명령)는 디컴파일러가 인자와 흐름을 복원하는 데 씁니다.
 그 밖에 `strings_table`(문자열 id별 파일 위치·길이), `string_values`(문자열 id별 값, 디컴파일러 이름용)와 `refs`(상호참조 목록 `[주소, 종류, 대상, 오퍼랜드 번호]`)가 들어 있습니다.
 종류는 `s` 문자열, `f` 클로저 생성, `c` 호출입니다.
 
@@ -152,7 +157,7 @@ Plate 주석에 검사하는 경로 목록이 나오고, 아래로 루프가 이
 ### 함수 간 관계 — `F7_main`
 
 EOL 주석 `-> closures: #8:anon_8`은 `main`이 8번 함수를 클로저로 만든다는 뜻입니다.
-`Call*`은 레지스터 간접 호출이라 Ghidra 상호참조가 생기지 않습니다. 대신 바로 앞의 `GetById`/`TryGetById`가 꺼내는 속성 이름으로 호출 대상을 추적합니다.
+`Call*`은 레지스터 간접 호출이라, 변환기가 바로 앞의 `GetById`/`TryGetById`가 꺼내는 속성 이름으로 대상을 추정해 호출 참조를 붙입니다(6장). 추정할 수 없는 호출은 속성 이름을 보고 직접 따라가세요.
 
 ![main closures](images/03_listing_main_closures.png)
 
