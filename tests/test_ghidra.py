@@ -42,8 +42,11 @@ class Decompile(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         files = sorted(glob.glob(os.path.join(HERE, "fixtures", "*.hbc")))
+        # 처음 실행하는 Ghidra 여러 개가 설정 폴더를 동시에 만들면 실패하므로 첫 번들은 혼자 돌린다
+        first = cls.run_one(files[0])
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "3"))) as ex:
-            cls.runs = dict(zip([os.path.basename(f)[:-4] for f in files], ex.map(cls.run_one, files)))
+            results = [first] + list(ex.map(cls.run_one, files[1:]))
+        cls.runs = dict(zip([os.path.basename(f)[:-4] for f in files], results))
 
     @classmethod
     def tearDownClass(cls):
