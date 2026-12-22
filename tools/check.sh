@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# 공개 전 전체 점검. 하나라도 실패하면 1로 끝난다.
+#   tools/check.sh                      Ghidra 없이
+#   tools/check.sh --ghidra <폴더>      실제 Ghidra 디컴파일까지.
+#                                       그 Ghidra 의 Hermes 프로세서를 지금 소스로 다시 설치한다.
+GHIDRA_DIR=
+if [ "${1:-}" = --ghidra ]; then
+    GHIDRA_DIR=$(cd "${2:?Ghidra 폴더를 지정하세요}" && pwd) || exit 1
+elif [ $# -gt 0 ]; then
+    echo "사용법: tools/check.sh [--ghidra <폴더>]"; exit 2
+fi
+
+cd "$(dirname "$0")/.." || exit 1
+LOGS=$(mktemp -d) || exit 1
+trap 'rm -rf "$LOGS"' EXIT
+NAMES=()
+
+# 통과 0, 건너뜀 77, 그 밖은 실패. 서로 영향을 주지 않는 단계라 동시에 돌린다.
+step() {
+    local n=${#NAMES[@]}
+    NAMES+=("$1"); shift
+    ( ( "$@" ) > "$LOGS/$n.log" 2>&1; echo $? > "$LOGS/$n.rc" ) &
+}
+skip() { echo "$1"; exit 77; }
+
+authors() {
+    [ "$(git rev-parse --is-shallow-repository)" = false ] || skip "얕은 클론이라 전체 이력을 볼 수 없음 (git fetch --unshallow)"
+    local bad
+    bad=$(git log --all --format='%h %an <%ae> / %cn <%ce>' |
+        grep -vE '<[^>]*@users\.noreply\.github\.com> / .* <([^>]*@users\.noreply\.github\.com|noreply@github\.com)>$')
+    [ -z "$bad" ] || { echo "noreply 가 아닌 이메일로 된 커밋:"; echo "$bad"; return 1; }
+}
+secrets() {
+    command -v gitleaks >/dev/null || skip "gitleaks 없음 (맥: brew install gitleaks)"
+    gitleaks git --no-banner --redact . && gitleaks dir --no-banner --redact .
+}
+# 고객사명처럼 공개하면 안 되는 말. 목록 자체가 비밀이므로 저장소 밖에 한 줄에 하나씩 적는다.
+private_words() {
+    local list=${CHECK_DENYLIST:-$HOME/.config/tool-check/denylist.txt} hit=0
+    [ -f "$list" ] || skip "금지어 목록 없음 ($list)"
+    grep -v '^[[:space:]]*$' "$list" > "$LOGS/words" || skip "금지어 목록이 비어 있음 ($list)"
+    git ls-files -z --cached --others --exclude-standard | xargs -0 grep -IinF -f "$LOGS/words" -- && hit=1
+    git log --all --format='%h %s %b' | grep -inF -f "$LOGS/words" && hit=1
+    [ $hit = 0 ]
+}
+docs() {
+    python3 - <<'PY'
+import os, re, subprocess, sys
+bad = []
+files = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"],
+                       capture_output=True, check=True).stdout.decode().split("\0")
+for name in filter(os.path.exists, filter(None, files)):
+    with open(name, encoding="utf-8") as f:
+        text = re.sub(r"^```.*?^```", "", f.read(), flags=re.M | re.S)
+    for line in text.splitlines():
+        if re.match(r"#{1,6} .*#{2,6} ", line):
+            bad.append("%s: 제목이 겹침: %s" % (name, line))
+    for link in re.findall(r"\]\(([^)\s]+)\)", text):
+        path = link.split("#")[0]
+        if path and not re.match(r"[a-z]+:", path) and not os.path.exists(os.path.join(os.path.dirname(name), path)):
+            bad.append("%s: 없는 파일로 가는 링크: %s" % (name, link))
+print("\n".join(bad))
+sys.exit(bool(bad))
+PY
+}
+report() {
+    wait
+    local i rc fail=0 skipped=0
+    for i in "${!NAMES[@]}"; do
+        rc=$(cat "$LOGS/$i.rc" 2>/dev/null || echo 1)
+        case $rc in
+            0) echo "통과    ${NAMES[$i]}" ;;
+            77) echo "건너뜀  ${NAMES[$i]}: $(tail -n 1 "$LOGS/$i.log")"; skipped=$((skipped + 1)) ;;
+            *) echo "실패    ${NAMES[$i]}"; tail -n 40 "$LOGS/$i.log" | sed 's/^/        /'; fail=$((fail + 1)) ;;
+        esac
+    done
+    echo "실패 $fail건, 건너뜀 $skipped건"
+    [ $fail = 0 ]
+}
+
+unit() { python3 -m unittest tests/test_convert.py; }
+ghidra() {
+    [ -n "$GHIDRA_DIR" ] || skip "--ghidra <폴더> 를 주면 실행"
+    python3 processor/gen_hermes_sleigh.py --all -o "$GHIDRA_DIR/Ghidra/Processors/Hermes" --ghidra "$GHIDRA_DIR" &&
+        GHIDRA_HOME="$GHIDRA_DIR" python3 -m unittest tests/test_ghidra.py
+}
+
+step "변환기 테스트" unit
+step "실제 Ghidra 디컴파일 테스트" ghidra
+step "문서 링크와 제목" docs
+step "커밋 작성자 이메일" authors
+step "비밀값(gitleaks)" secrets
+step "공개 금지어" private_words
+report
