@@ -112,6 +112,7 @@ The app shown is a dummy built from [`examples/demo_app.js`](examples/demo_app.j
 ```
 hbcconvertghidra.py                     bundle -> Ghidra package converter
 xref.py                                 cross-reference analysis (tracks registers and closure variables)
+flow.py                                 follows functions through object properties and React Native modules (used by xref.py)
 hbc.py                                  HBC parser/disassembler (run alone to check a bundle's version)
 ghidra_scripts/HermesImportDisasm.java  Ghidra importer (disassembly + functions/comments/bookmarks/xrefs)
 ghidra_scripts/HermesExportDecomp.java  saves decompiler output for all functions to a file
@@ -144,7 +145,7 @@ docs/                                   example, usage guide, troubleshooting, s
   - Generators continue past `yield` through a `SaveGenerator()` branch. From v97 on they appear as code comparing a state number.
   - The importer (`HermesImportDisasm.java`) supplies this information. Without it, `catch` blocks and frame arguments do not appear.
   - Object and array literals get a comment with their contents right above `NewObjectWithBuffer(…)` (up to 1,000 characters; the full text is in `out.hasm`).
-  - Variables of outer functions appear as `LoadFromEnvironment(env, slot)`. Calls to a function held in one carry a `/* -> F12_name */` comment. Values other than functions are not tracked.
+  - Variables of outer functions appear as `LoadFromEnvironment(env, slot)`. Calls resolved through variables, object properties or modules carry a `/* -> F12_name */` comment. Values other than functions are not tracked.
   - JS value types are not tracked. The goal is not to recover JavaScript syntax but to read control flow and data use quickly inside Ghidra.
 - Cross-references are computed by the converter from the disassembly and registered by the importer. String and closure references are exact; calls other than `CallDirect` are inferred.
 
@@ -155,8 +156,10 @@ docs/                                   example, usage guide, troubleshooting, s
 - **Closures (DATA)**: `function_id` of `CreateClosure`-family opcodes → the created function. Exact.
 - **Calls (COMPUTED_CALL)**: `CallDirect` is exact. For `Call*`/`Construct*`, the converter follows branches and `try`/`catch` to find the functions the callee register can hold.
   - Functions held in local or outer variables: every function stored in the variable is linked. A variable that holds several functions gives several targets; above 8, no link is made.
-  - Functions read from a property (`obj.foo()`): inferred by name. Names come from function names, `obj.foo = …` assignments and class methods, and a link is made only when there are at most 3 candidates, so it can point to a different function of the same name. Functions read from engine built-ins such as `Math.max` are not linked.
-  - Callbacks passed as parameters, return values of other functions, functions read from arrays and modules obtained through `require` are not linked.
+  - Object properties and modules: for objects created in the bundle and the `exports` of React Native modules (registered with `__d`), the stored functions are followed and linked. `require(deps[k])` is linked to that module's function.
+  - Property calls on an unknown object (`obj.foo()`): inferred by name. Names come from function names, `obj.foo = …` assignments and class methods, and a link is made only when there are at most 3 candidates, so it can point to a different function of the same name. Functions read from engine built-ins such as `Math.max` are not linked.
+  - Callbacks passed as parameters, functions read from arrays and native modules are not linked.
+  - Function names: a function with no name, or a minified one of at most two characters, is shown under the property, export or class method name it was stored as. The name found in the bundle stays in the comment above the function.
 - String references inside object/array literal buffers and calls to built-ins (`print`, `JSON.stringify`, …) are not created.
 
 </details>
@@ -173,7 +176,16 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 ## Verification
 
 - On a bundle of react-dom, lodash and others (v96, v98, v99; 59k–81k instructions): 0 missing or misnamed instructions and 0 decompilation failures.
-- On the same bundle, 74% (v96) and 51% (v99) of calls are linked to a target function (1.5.0: 23% and 26%). On v96, 97% of the calls resolved through outer variables match the callee name in Hermes debug info; the rest include cases where the variable and the function have different names.
+- Share of calls linked to a target function:
+
+  | Bundle | 1.6.0 | 1.7.0 | without `require` calls |
+  |---|---|---|---|
+  | React Native 0.76 app (with axios, react-navigation; 6,282 functions), v96 | 32% | 63% | 48% |
+  | same app, v99 | 26% | 58% | 43% |
+  | react-dom, lodash and others, v96 | 74% | 76% | 76% |
+  | same bundle, v99 | 51% | 52% | 52% |
+
+- The JS of that React Native app (v96) was run in Node.js and compared with the functions actually called. Of the calls resolved through variables, properties and modules, 3,618 of 3,619 were right; of those inferred by name, 653 of 676 (97%). All 1,884 `require` calls led to the right module. Calls that never ran could not be compared.
 - [Regression tests](tests/README.md) check that `switch`, `try`/`catch`, calls with many arguments, `delete` and generators come out right in the decompiler. Zero failures does not mean every detail is exact, so check important findings against `out.hasm`.
 
 <details>

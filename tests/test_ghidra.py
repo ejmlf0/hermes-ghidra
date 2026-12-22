@@ -83,7 +83,7 @@ class Decompile(unittest.TestCase):
                     yield log, fns
 
     def test_import_is_complete(self):
-        for name in ("probe", "probe_gen", "probe_env", "probe_class"):
+        for name in ("probe", "probe_gen", "probe_env", "probe_class", "probe_metro"):
             for log, fns in self.each(name):
                 fails = [int(x) for x in re.findall(r"실패[= ](\d+)", log)]
                 self.assertTrue(fails)
@@ -151,6 +151,13 @@ class Decompile(unittest.TestCase):
                                 r" \w+ = NewObjectWithBuffer\(")
             self.assertRegex(fns["deep"], r"/\* -> F\d+_to_near \*/\s+\w+ = Call\w*\(")
             self.assertRegex(fns["deep"], r"/\* -> F\d+_to_left \| F\d+_to_right \*/")
+
+    def test_react_native_modules(self):
+        for _, fns in self.each("probe_metro"):
+            b = fns["screen"]
+            for name in ("to_sign", "module_10_default", "to_getter", "to_whole", "module_12", "to_class"):
+                self.assertRegex(b, r"/\* -> F\d+_%s \*/" % name)
+            self.assertLessEqual({"to_expired", "to_size"}, set(fns))
 
     def test_class_home_object(self):
         for _, fns in self.each("probe_class"):

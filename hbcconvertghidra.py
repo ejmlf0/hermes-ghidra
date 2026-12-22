@@ -14,7 +14,7 @@ hbcconvertghidra.py - Hermes(HBC) 번들을 Ghidra 분석용 패키지로 한 �
     HermesImportDisasm.java   Ghidra 임포터 스크립트 (ghidra_scripts/ 에서 복사)
     out.js                    (선택) --hermes-dec-js 를 주고 hermes-dec 가 설치돼 있으면 그 디컴파일 결과
 
-외부 의존성 없음 (파이썬 표준 라이브러리 + 같은 폴더의 hbc.py, xref.py).
+외부 의존성 없음 (파이썬 표준 라이브러리 + 같은 폴더의 hbc.py, xref.py, flow.py).
 """
 import argparse
 import json
@@ -108,7 +108,7 @@ def from_hbc(hf, hasm_path):
                   (hf.version, len(hf.functions), len(hf.strings)))
         for fn in hf.functions:
             meta = {"id": fn.id, "name": fn.name, "size": fn.size, "offset": fn.offset,
-                    "calls": 0, "closures": [], "strings": [], "literals": [], "assigned_names": [],
+                    "calls": 0, "closures": [], "strings": [], "literals": [], "assigned_names": [], "label": fn.name,
                     "this_reg": hf.this_reg(fn), "switches": [], "catches": [], "noreturn_end": None}
             funcs.append(meta)
             out.write('\n=> [Function #%d "%s" of %d bytes]: %d params, frame size=%d  @ offset 0x%08x\n\n'
@@ -208,7 +208,7 @@ def main():
     log("함수 %d개, 명령 %d개" % (len(funcs), sum(len(c) for c in codes.values())))
     layout, string_names = hf.string_layout, hf.strings
 
-    refs, var_calls = build_refs(hf, funcs, codes)
+    refs, var_calls, modules = build_refs(hf, funcs, codes)
     if layout is not None:
         # 빈 문자열("")은 데이터로 정의할 수 없으므로 참조도 만들지 않는다
         refs = [r for r in refs if r[1] != "s" or (r[2] < len(layout) and layout[r[2]][1] > 0)]
@@ -220,12 +220,15 @@ def main():
     for r in refs:
         kinds[r[1]] = kinds.get(r[1], 0) + 1
     log("상호참조: 문자열 %d, 클로저 %d, 호출 %d" % (kinds.get("s", 0), kinds.get("f", 0), kinds.get("c", 0)))
+    if modules:
+        log("React Native 모듈: %d개" % len(modules))
 
     shutil.copyfile(bundle, os.path.join(out, "hermes_image.bin"))
     meta = {"source": os.path.basename(bundle), "hbc_version": ver,
             "language_id": "Hermes:LE:32:v%d" % ver, "functions": funcs,
             "strings_table": strings_table, "refs": refs,
             "var_calls": sorted(var_calls.items()), "literal_notes": sorted(literals.items()),
+            "modules": [[m, fid, deps] for m, (fid, deps) in sorted(modules.items())],
             "string_values": {str(i): short_str(v) for i, v in enumerate(string_names or [])}}
     with open(os.path.join(out, "hermes_ghidra.json"), "w", encoding="utf-8") as fp:
         json.dump(meta, fp, ensure_ascii=False)

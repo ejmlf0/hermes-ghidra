@@ -29,7 +29,7 @@ python hbcconvertghidra.py index.android.bundle
 
 ### 호출 참조(`=>함수`)가 기대보다 적음
 다음 경우는 연결되지 않습니다.
-- 매개변수로 받은 콜백, 다른 함수의 반환값, 배열에서 꺼낸 함수(`GetByVal`), `require`로 가져온 모듈
+- 매개변수로 받은 콜백, 배열에서 꺼낸 함수(`GetByVal`)
 - 같은 이름의 함수·메서드가 4개 이상이라 후보를 좁히지 못한 경우
 - 내장 함수(`print`, `JSON.stringify`)나 네이티브 모듈 호출
 이럴 때는 바로 앞의 `GetById` 오퍼랜드에 연결된 속성 이름 문자열로 따라가세요.

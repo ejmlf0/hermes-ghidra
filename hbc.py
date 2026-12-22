@@ -451,29 +451,37 @@ class HBCFile:
             return str(int(val)) if isinstance(val, float) and val.is_integer() and abs(val) < 1e15 else repr(val)
         return {"u": "undefined", "z": "null"}.get(k, "true" if val else "false")
 
-    def literal_text(self, ins):
-        """NewObjectWithBuffer / NewArrayWithBuffer 의 리터럴 내용을 텍스트로. 해당 없으면 None."""
+    def literal(self, ins):
+        """NewObjectWithBuffer / NewArrayWithBuffer 의 리터럴. 항목은 (종류, 값).
+        반환: ("Array", [항목]) 또는 ("Object", [(키, 항목)]). 해당 없거나 읽을 수 없으면 None."""
         try:
             vals = [v for _, v, _ in ins.operands]
             if ins.name.startswith("NewArrayWithBuffer"):
                 seg = "arrayBuffer" if self.version < 97 else "literalValueBuffer"
-                items = self._parse_literals(seg, vals[3], vals[2])
-                return "Array", "[" + ", ".join(self._lit_text(x) for x in items) + "]"
+                return "Array", self._parse_literals(seg, vals[3], vals[2])
             if ins.name.startswith("NewObjectWithBuffer"):
                 if self.version < 97:
                     n, kidx, vidx = vals[2], vals[3], vals[4]
                     keys = self._parse_literals("objKeyBuffer", kidx, n, True)
                     values = self._parse_literals("objValueBuffer", vidx, n)
                 else:
-                    shape, vidx = vals[1], vals[2]
+                    shape, vidx = vals[-2:]     # NewObjectWithBufferAndParent 는 그 앞에 부모 레지스터가 더 있다
                     koff, n = struct.unpack_from("<II", self.data, self.segments["objShapeTable"] + shape * 8)
                     keys = self._parse_literals("objKeyBuffer", koff, n, True)
                     values = self._parse_literals("literalValueBuffer", vidx, n)
-                return "Object", "{" + ", ".join("%s: %s" % (self._lit_text(k), self._lit_text(x))
-                                                 for k, x in zip(keys, values)) + "}"
+                return "Object", list(zip(keys, values))
         except Exception:
             return None
         return None
+
+    def literal_text(self, ins):
+        """리터럴 내용을 텍스트로. (종류, 텍스트) 또는 None."""
+        lit = self.literal(ins)
+        if lit is None:
+            return None
+        if lit[0] == "Array":
+            return "Array", "[" + ", ".join(self._lit_text(x) for x in lit[1]) + "]"
+        return "Object", "{" + ", ".join("%s: %s" % (self._lit_text(k), self._lit_text(x)) for k, x in lit[1]) + "}"
 
 
 def main(argv=None):

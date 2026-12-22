@@ -127,7 +127,7 @@ python hbcconvertghidra.py index.android.bundle
 | `-o <폴더>` | 출력 폴더 지정 (기본 `<번들>.ghidra`) |
 | `--hermes-dec-js` | (선택) [hermes-dec](https://github.com/P1sec/hermes-dec)가 따로 설치돼 있으면 그 디컴파일 결과 `out.js`도 만듭니다. 없어도 모든 기능이 동작합니다 |
 
-변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`). 함수 10,555개짜리 번들 변환이 6초 정도 걸립니다.
+변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`, `flow.py`). 함수 6,282개짜리 React Native 앱 번들 변환이 6초 정도 걸립니다.
 
 산출물:
 
@@ -176,11 +176,13 @@ python hbcconvertghidra.py index.android.bundle
 
 ### 5-3. 결과 확인
 
-- **Symbol Tree → Functions**: `F<id>_<함수명>` 형태로 모든 함수가 등록됩니다. 이름 없는 함수는 `F<id>_anon_<id>`입니다.
+- **Symbol Tree → Functions**: `F<id>_<함수명>` 형태로 모든 함수가 등록됩니다. 이름이 없거나 압축된 함수는 저장된 속성 이름이나 내보낸 이름으로, React Native 모듈 함수는 `F<id>_module_<모듈 번호>`로 나옵니다. 알 수 있는 이름이 없으면 `F<id>_anon_<id>`입니다.
 - **Listing**: 실제 Hermes 명령어가 보입니다.
 - **Plate 주석** (함수 위 `*` 상자):
   - `Hermes #id 이름`
   - `size`(바이트), `calls`(Call·Construct 수), `closures`(만드는 하위 함수 수)
+  - `name in bundle:` 다른 이름으로 바꿔 표시한 함수의 원래 이름
+  - `module 663  requires: 1, 11` React Native 모듈 번호와 그 모듈이 가져오는 모듈 번호. `F…_module_11`을 찾으면 그 모듈로 갑니다
   - `strings:` 함수 안의 문자열 상수 (최대 8개 표시)
   - `literal:` 객체·배열 리터럴 내용 (하드코딩 설정, 경로 목록 등)
   - `assigned as:` 이름 없는 함수가 대입된 속성 이름 (`Session.prototype.login = function(){}` → `.login`). 이 이름이 함수 라벨로도 쓰입니다
@@ -222,7 +224,7 @@ Window → **Decompile**을 열고 Listing에서 함수를 고르면 의사 코�
 - `Call(f, this, a, b, …)`, `Construct(f, this, a, …)`는 `this`와 인자를 모두 나열합니다. `this` 포함 12개를 넘으면 `Call_MoreArgs(f, 개수, …)`로 앞의 12개만 나오니 나머지는 Listing이나 `out.hasm`에서 보세요
 - 레지스터는 모두 8바이트 값(`undefined8`)으로 다룹니다. JS 값 타입은 추적하지 않습니다
 - 객체·배열 리터럴의 내용은 `NewObjectWithBuffer(…)`·`NewArrayWithBuffer(…)` 바로 위 주석에 나옵니다. 1,000자를 넘으면 잘리니 전체는 `out.hasm`에서 보세요
-- `/* -> F12_이름 */`은 바로 아래 호출이 바깥 함수의 변수에 담긴 그 함수를 부른다는 뜻입니다. `F3_a | F4_b`처럼 여러 개면 그중 하나가 불립니다
+- `/* -> F12_이름 */`은 바로 아래 호출이 그 함수를 부른다는 뜻입니다. 변수, 객체 속성, `require`로 가져온 모듈을 따라가 찾은 대상입니다. `F12_module_663`이면 그 모듈을 가져오는 `require`입니다. `F3_a | F4_b`처럼 여러 개면 그중 하나가 불립니다
 - 그 밖의 `Call*` 대상은 Listing의 `=>F2_request` 표시나 XREF로 확인하세요
 
 모든 함수의 의사 코드를 파일 하나로 저장하려면 Script Manager에서 `HermesExportDecomp.java`를 실행하고 저장할 파일을 고릅니다.

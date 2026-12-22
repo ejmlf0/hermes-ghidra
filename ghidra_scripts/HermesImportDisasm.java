@@ -70,6 +70,21 @@ public class HermesImportDisasm extends GhidraScript {
         }
         println("[*] functions: " + funcs.size());
 
+        // React Native 모듈: 함수 id -> "module 663  requires: 1, 11"
+        Map<Long, String> modules = new HashMap<>();
+        if (root.has("modules")) {
+            for (JsonElement e : root.getAsJsonArray("modules")) {
+                JsonArray m = e.getAsJsonArray(), deps = m.get(2).getAsJsonArray();
+                StringBuilder t = new StringBuilder("\nmodule ").append(m.get(0).getAsLong());
+                for (int k = 0; k < Math.min(30, deps.size()); k++) {
+                    t.append(k == 0 ? "  requires: " : ", ")
+                     .append(deps.get(k).isJsonNull() ? "?" : deps.get(k).getAsString());
+                }
+                if (deps.size() > 30) t.append(", ...");
+                modules.merge(m.get(1).getAsLong(), t.toString(), String::concat);
+            }
+        }
+
         // 0) 프로세서가 쓰는 컨텍스트: 호출 인자 레지스터 위치, catch 블록 주소 (디스어셈블 전에 넣어야 한다)
         if (!setContexts(funcs, base, span)) {
             println("[!] 경고: 프로세서 모듈이 예전 버전입니다. gen_hermes_sleigh.py 로 다시 만들어 설치하세요. "
@@ -130,6 +145,9 @@ public class HermesImportDisasm extends GhidraScript {
             plate.append("Hermes #").append(id).append("  ").append(nm).append("\n")
                  .append("size=").append(f.get("size").getAsLong()).append("B  calls=")
                  .append(f.get("calls").getAsLong()).append("  closures=").append(clos.size());
+            String original = f.has("name") ? f.get("name").getAsString() : "";
+            if (!original.isEmpty() && !original.equals(nm)) plate.append("\nname in bundle: ").append(original);
+            if (modules.containsKey(id)) plate.append(modules.get(id));
             if (strs.size() > 0) {
                 plate.append("\nstrings: ");
                 for (int k = 0; k < Math.min(8, strs.size()); k++) {
@@ -258,7 +276,7 @@ public class HermesImportDisasm extends GhidraScript {
         int nf = idSpaceLabels("fnid", fl, "fn_");
         println("[+] 디컴파일러 이름: 문자열=" + ns + " 함수=" + nf);
 
-        // 6) 디컴파일 결과에도 보이는 주석: 리터럴 내용, 변수에 담긴 함수를 부르는 호출의 대상
+        // 6) 디컴파일 결과에도 보이는 주석: 리터럴 내용, 변수·속성·모듈을 따라가 찾은 호출의 대상
         int lits = 0, vars = 0;
         if (root.has("literal_notes")) {
             for (JsonElement e : root.getAsJsonArray("literal_notes")) {
@@ -276,7 +294,7 @@ public class HermesImportDisasm extends GhidraScript {
                 if (note(base, span, v.get(0).getAsLong(), "-> " + String.join(" | ", to))) vars++;
             }
         }
-        println("[+] 디컴파일러 주석: 리터럴=" + lits + " 변수로 찾은 호출=" + vars);
+        println("[+] 디컴파일러 주석: 리터럴=" + lits + " 따라가 찾은 호출=" + vars);
         println("[+] 완료.");
     }
 
@@ -399,8 +417,10 @@ public class HermesImportDisasm extends GhidraScript {
         return r.length() > 60 ? r.substring(0, 60) : r;
     }
 
+    /** 화면에 보일 이름. 변환기가 고른 이름(label)이 있으면 그것을 쓴다. */
     private static String name(JsonObject f) {
-        String s = f.has("name") ? f.get("name").getAsString() : "";
+        String s = f.has("label") ? f.get("label").getAsString() : "";
+        if (s.isEmpty() && f.has("name")) s = f.get("name").getAsString();
         if (s.isEmpty() && f.has("assigned_names") && f.getAsJsonArray("assigned_names").size() > 0) {
             s = f.getAsJsonArray("assigned_names").get(0).getAsString();
         }

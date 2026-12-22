@@ -6,17 +6,24 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
   1) 함수마다 제어 흐름을 따라 레지스터 값(클로저, 속성 이름, 환경, 환경에서 읽은 값)을 구한다.
   2) 어느 함수가 어느 환경에서 만들어졌는지 이어서, 바깥 함수의 변수(환경 슬롯)에 저장된 함수를 찾는다.
      슬롯은 Hermes 가 컴파일할 때 정한 위치라 이름으로 추측하지 않는다.
-  3) 속성으로 꺼낸 함수는 그 이름으로 저장된 함수가 적을 때만 연결한다 (추정).
+  3) 객체 속성, require 로 가져온 모듈, 호출 결과에 담긴 함수는 flow.py 로 따라간다.
+  4) 그래도 못 찾은 속성 호출은 그 이름으로 저장된 함수가 적을 때만 연결한다 (추정).
 
 레지스터 값은 튜플로 나타낸다.
     ("f", 함수 id)              클로저
-    ("p", 이름)                 속성에서 꺼낸 값
-    ("s", 문자열 id)            문자열 상수
+    ("g", 오프셋, 이름)         그 명령이 속성에서 꺼낸 값
+    ("i", 오프셋, 번호)         그 명령이 배열에서 꺼낸 값
+    ("r", 오프셋)               그 명령이 부른 함수의 결과
+    ("o", 오프셋) ("a", 오프셋) 그 명령이 만든 객체, 배열
+    ("P", 번호)                 이 함수가 받은 인자 (0 = this)
+    ("s", 문자열 id) ("n", 수)  상수
+    ("b", 이름)                 Object 의 내장 함수
     ("e", 기준, 단계)           환경. 기준에서 부모로 단계만큼 올라간 것.
                                 기준: None = 이 함수를 만든 환경, 정수 = 그 오프셋의 명령이 만든 환경,
                                       ("f"·"l" 값) = 그 함수를 만든 환경
     ("l", 환경 값, 슬롯)        환경 슬롯에서 읽은 값
 """
+from flow import Flow, find_modules
 from hbc import END_OPS, EXTRA_WRITES, HBCError, SWITCH_OPS, has_dst
 
 CLOSURE_OPS = ("CreateClosure", "CreateGeneratorClosure", "CreateAsyncClosure", "CreateGenerator",
@@ -25,12 +32,17 @@ CLASS_OPS = ("CreateBaseClass", "CreateDerivedClass")
 PROP_LOAD_OPS = ("GetById", "TryGetById")
 PROP_STORE_OPS = ("PutById", "TryPutById", "PutNewOwnById", "PutNewOwnNEById", "PutOwnById", "DefineOwnById")
 VAL_STORE_OPS = ("PutByVal", "PutOwnByVal", "DefineOwnByVal")
+GETTER_OPS = ("PutOwnGetterSetterByVal", "DefineOwnGetterSetterByVal")
 NEW_ENV_OPS = ("CreateEnvironment", "CreateInnerEnvironment", "CreateFunctionEnvironment",
                "CreateTopLevelEnvironment")
 # 여기서 꺼낸 함수는 엔진 내장이다. 번들에 같은 이름의 함수(lodash 의 max 등)가 있어도 연결하지 않는다
-BUILTIN_OBJECTS = frozenset(("p", n) for n in (
+BUILTIN_OBJECTS = frozenset((
     "Array", "ArrayBuffer", "BigInt", "Date", "JSON", "Math", "Number", "Object", "Promise", "Proxy",
     "Reflect", "String", "Symbol"))
+# 뜻이 없는 이름. 추정에 쓰지 않고, 함수 이름으로는 다른 이름이 없을 때만 쓴다
+GENERIC_NAMES = frozenset(("default", "exports", "value", "get", "set", "constructor", "prototype", "key"))
+NOT_GUESSED = frozenset(("default", "exports", "call", "apply", "bind"))
+SHORT_NAME = 2                  # 압축 도구가 붙인 것으로 보는 이름의 길이
 MAX_CALL_CANDIDATES = 3         # 속성 이름으로 추정할 때 허용하는 후보 수
 MAX_VAR_TARGETS = 8             # 변수로 찾은 대상이 이보다 많으면 연결하지 않는다 (공용 래퍼 등)
 MAX_VALUES = 16                 # 레지스터 하나에 대해 기억하는 값의 수
@@ -45,21 +57,38 @@ def is_call(name):
 
 class _Facts:
     """한 함수에서 모은 사실."""
-    __slots__ = ("created", "envs", "slot_stores", "prop_stores", "calls")
+    __slots__ = ("created", "envs", "slot_stores", "stores", "getters", "calls", "loads", "results", "objects", "arrays",
+                 "returns", "es_module")
 
     def __init__(self):
         self.created = []           # (함수 id, 환경 값들)
         self.envs = {}              # 오프셋 -> 부모 환경 값들 (빈 집합이면 부모 없음)
         self.slot_stores = []       # (환경 값, 슬롯, 값들)
-        self.prop_stores = []       # (속성 이름, 값들)
+        self.stores = []            # (객체 값들, 속성 이름, 값들)
+        self.getters = []           # (객체 값들, 속성 이름, getter 값들)
         self.calls = []             # (명령, 값들)
+        self.loads = {}             # 오프셋 -> 속성을 꺼낸 객체의 값들
+        self.results = {}           # 오프셋 -> (부른 값들, [인자 값들])  0번 인자 = this
+        self.objects = {}           # 오프셋 -> {속성 이름: 리터럴 항목}
+        self.arrays = {}            # 오프셋 -> [리터럴 항목]
+        self.returns = EMPTY        # 돌려주는 값들
+        self.es_module = False      # __esModule 을 정의하는가
 
 
-def _step(ins, state, strings, facts):
+def _call_args(ins, regs, this_reg):
+    """호출 명령의 인자 레지스터 [this, 인자 1, ...]. 모르면 None."""
+    if ins.name in ("Call1", "Call2", "Call3", "Call4"):
+        return regs[2:]
+    if ins.name in ("Call", "CallLong") and this_reg is not None:
+        return [this_reg - i for i in range(min(ins.operands[2][1], this_reg + 1))]
+    return None
+
+
+def _step(ins, state, hf, this_reg, facts):
     """명령 하나를 실행해 state(레지스터 -> 값 집합)를 고친다. facts 가 있으면 사실을 기록한다."""
     name, ops = ins.name, ins.operands
     regs = [v for t, v, _ in ops if t.startswith("Reg")]
-    get = state.get
+    get, strings = state.get, hf.strings
     new = EMPTY                                 # 첫 레지스터에 들어갈 값
     if name in ("Mov", "MovLong"):
         new = get(regs[1], EMPTY)
@@ -72,13 +101,45 @@ def _step(ins, state, strings, facts):
                 facts.created.append((fid, frozenset(x for x in get(env, EMPTY) if x[0] == "e")))
     elif name.startswith("LoadConstString"):
         new = frozenset([("s", ops[1][1])])
+        if facts and ops[1][1] < len(strings) and strings[ops[1][1]] == "__esModule":
+            facts.es_module = True
+    elif name in ("LoadConstUInt8", "LoadConstInt", "LoadConstZero"):
+        new = frozenset([("n", ops[1][1] if len(ops) > 1 else 0)])
+    elif name in ("LoadParam", "LoadParamLong"):
+        new = frozenset([("P", ops[1][1])])
     elif name.startswith(PROP_LOAD_OPS):
         sid = next((v for _, v, m in ops if m == "string_id"), None)
-        if sid is not None and sid < len(strings) and (
-                strings[sid] == "prototype" or not get(regs[1], EMPTY) & BUILTIN_OBJECTS):
-            new = frozenset([("p", strings[sid])])
-    elif name == "GetByVal":
-        new = frozenset(("p", strings[s[1]]) for s in get(regs[2], EMPTY) if s[0] == "s" and s[1] < len(strings))
+        base = get(regs[1], EMPTY)
+        if sid is not None and sid < len(strings):
+            new = _load(base, strings[sid], ins.offset)
+        if facts:
+            facts.loads[ins.offset] = base
+    elif name in ("GetByVal", "GetByIndex"):
+        base = get(regs[1], EMPTY)
+        keys = get(regs[2], EMPTY) if name == "GetByVal" else (("n", ops[2][1]),)
+        for k in keys:
+            if k[0] == "s" and k[1] < len(strings):
+                new |= _load(base, strings[k[1]], ins.offset)
+            elif k[0] == "n":
+                new |= {("i", ins.offset, k[1])}
+        if facts:
+            facts.loads[ins.offset] = base
+    elif name.startswith("NewObject"):
+        new = frozenset([("o", ins.offset)])
+        if facts:
+            lit = hf.literal(ins)
+            facts.objects[ins.offset] = {strings[k[1]] if k[0] == "s" and k[1] < len(strings) else k: v
+                                         for k, v in lit[1]} if lit else {}
+    elif name.startswith("NewArray"):
+        new = frozenset([("a", ins.offset)])
+        if facts:
+            lit = hf.literal(ins)
+            facts.arrays[ins.offset] = lit[1] if lit else []
+    elif is_call(name) and _call_args(ins, regs, this_reg) is not None:
+        new = frozenset([("r", ins.offset)])
+        if facts:
+            facts.results[ins.offset] = (get(regs[1], EMPTY),
+                                         [get(r, EMPTY) for r in _call_args(ins, regs, this_reg)])
     elif name.startswith("LoadFromEnvironment"):
         new = frozenset(("l", e, ops[2][1]) for e in get(regs[1], EMPTY) if e[0] == "e")
     elif name in NEW_ENV_OPS:
@@ -97,19 +158,32 @@ def _step(ins, state, strings, facts):
         new = frozenset(("e", e[1], e[2] + ops[2][1]) for e in get(regs[1], EMPTY) if e[0] == "e")
     elif name == "GetClosureEnvironment":
         new = frozenset(("e", x, 0) for x in get(regs[1], EMPTY) if x[0] in ("f", "l"))
-    elif facts:
+    if facts:
         if name.startswith("StoreToEnvironment"):
             for e in get(regs[0], EMPTY):
                 if e[0] == "e":
                     facts.slot_stores.append((e, ops[1][1], get(regs[1], EMPTY)))
         elif name.startswith(PROP_STORE_OPS):
             sid = next((v for _, v, m in ops if m == "string_id"), None)
-            if sid is not None and sid < len(strings) and get(regs[1]):
-                facts.prop_stores.append((strings[sid], state[regs[1]]))
+            if sid is not None and sid < len(strings):
+                facts.stores.append((get(regs[0], EMPTY), strings[sid], get(regs[1], EMPTY)))
+                if strings[sid] == "__esModule":
+                    facts.es_module = True
+        elif name.startswith("PutOwnBySlotIdx"):
+            for b in get(regs[0], EMPTY):       # 몇 번째 속성인지로 저장한다. 이름은 객체를 만든 명령에 있다
+                fields = list(facts.objects.get(b[1], ())) if b[0] == "o" else ()
+                if ops[2][1] < len(fields) and isinstance(fields[ops[2][1]], str):
+                    facts.stores.append((frozenset([b]), fields[ops[2][1]], get(regs[1], EMPTY)))
         elif name.startswith(VAL_STORE_OPS) and len(regs) >= 3 and get(regs[1]):
             for s in get(regs[2], EMPTY):
                 if s[0] == "s" and s[1] < len(strings):
-                    facts.prop_stores.append((strings[s[1]], state[regs[1]]))
+                    facts.stores.append((get(regs[0], EMPTY), strings[s[1]], state[regs[1]]))
+        elif name in GETTER_OPS:
+            for s in get(regs[1], EMPTY):
+                if s[0] == "s" and s[1] < len(strings) and get(regs[2]):
+                    facts.getters.append((get(regs[0], EMPTY), strings[s[1]], state[regs[2]]))
+        elif name == "Ret":
+            facts.returns |= get(regs[0], EMPTY)
         elif is_call(name) and len(regs) >= 2 and get(regs[1]):
             facts.calls.append((ins, state[regs[1]]))
     if regs and has_dst(name, [ops[0][0]]):
@@ -119,6 +193,13 @@ def _step(ins, state, strings, facts):
             state.pop(regs[0], None)
     for i, _ in EXTRA_WRITES.get(name, ()):
         state.pop(ops[i][1], None)
+
+
+def _load(base, prop, offset):
+    """base 의 속성 prop 을 읽은 값. 엔진 내장 객체에서 꺼낸 것은 따라가지 않는다."""
+    if prop != "prototype" and any(v[0] == "g" and v[2] in BUILTIN_OBJECTS for v in base):
+        return frozenset([("b", prop)]) if prop == "defineProperty" else EMPTY
+    return frozenset([("g", offset, prop)])
 
 
 def _merge(dst, src):
@@ -133,7 +214,7 @@ def _merge(dst, src):
 
 def analyze(hf, func, code):
     """함수 하나의 레지스터 값을 제어 흐름을 따라 추적해 _Facts 를 만든다."""
-    facts, strings = _Facts(), hf.strings
+    facts, this_reg = _Facts(), hf.this_reg(func)
     try:
         handlers = hf.exception_handlers(func)
     except HBCError:
@@ -153,7 +234,7 @@ def analyze(hf, func, code):
     if not targets and not handlers:            # 분기가 없으면 한 번만 훑으면 된다
         state = {}
         for ins in code:
-            _step(ins, state, strings, facts)
+            _step(ins, state, hf, this_reg, facts)
         return facts
 
     starts = {0} | {t for ts in targets.values() for t in ts} | {index[t] for _, _, t in handlers if t in index}
@@ -175,7 +256,7 @@ def analyze(hf, func, code):
                     todo.append(h)
                 if _merge(entry[h], state) and h not in todo:
                     todo.append(h)
-            _step(code[i], state, strings, None)
+            _step(code[i], state, hf, this_reg, None)
         last = end_of[b] - 1
         out = list(targets.get(last, ()))
         if code[last].name not in END_OPS and end_of[b] < len(code):
@@ -188,7 +269,7 @@ def analyze(hf, func, code):
         if b in entry:
             state = dict(entry[b])
             for i in range(b, end_of[b]):
-                _step(code[i], state, strings, facts)
+                _step(code[i], state, hf, this_reg, facts)
     return facts
 
 
@@ -245,11 +326,11 @@ class Resolver:
         return self._memo(site, [(site[0], self.facts[site[0]].envs.get(site[1], ()))])
 
     def values(self, fid, vals):
-        """값 집합에서 환경 읽기를 풀어 ("f", …)·("p", …) 만 남긴다."""
+        """값 집합에서 환경 읽기를 풀어 ("f", …)·("g", …) 만 남긴다."""
         out, todo, seen = set(), [(fid, v) for v in vals], set()
         while todo:
             f, v = todo.pop()
-            if v[0] in ("f", "p"):
+            if v[0] in ("f", "g"):
                 out.add(v)
             elif v[0] == "l":
                 for site in self.env(f, v[1]):
@@ -260,34 +341,78 @@ class Resolver:
         return out
 
 
+def pick_label(func, method_name, module_ids, export_name):
+    """Ghidra 에 보일 함수 이름. 원래 이름이 없거나 압축된 이름이면 저장된 속성 이름 등으로 바꾼다."""
+    name, assigned = func["name"], func["assigned_names"]
+    minified = len(name) <= SHORT_NAME
+    if method_name and (minified or name in ("value", "get", "set")):
+        return method_name
+    if minified:
+        better = [a for a in assigned if len(a) > SHORT_NAME]
+        better.sort(key=lambda a: a in GENERIC_NAMES)
+        if better and better[0] not in GENERIC_NAMES:
+            return better[0]
+        if export_name:
+            return export_name
+        if better and not name:
+            return better[0]
+    if not name and module_ids:
+        return "module_%d" % module_ids[0]
+    return name
+
+
 def build_refs(hf, funcs, codes):
     """상호참조 목록을 만든다. funcs: 함수 메타 목록, codes: {함수 id: 명령 목록}
+    funcs 의 assigned_names 와 label 을 채운다.
 
-    반환: (refs, var_calls)
+    반환: (refs, var_calls, modules)
       refs = [[from_addr, kind, target, op_index], ...]
         kind "s": 문자열(target=string_id), "f": 클로저 생성(target=function_id),
              "c": 호출(target=function_id)
-      var_calls = {from_addr: [function_id, ...]}  바깥 함수의 변수로 찾은 호출 대상
+      var_calls = {from_addr: [function_id, ...]}  변수·속성·모듈을 따라가 찾은 호출 대상
+      modules = {모듈 id: (factory 함수 id, [의존 모듈 id 또는 None])}
     """
     by_id = {f["id"]: f for f in funcs}
     fns = {f.id: f for f in hf.functions}
     facts = {fid: analyze(hf, fns[fid], code) for fid, code in codes.items()}
     res = Resolver(facts)
+    modules = find_modules(facts, fns)
+    flow = Flow(hf.strings, facts, res, modules)
 
     # 속성 이름 -> 그 이름으로 저장된 함수 (obj.foo = function ... , 클래스 메서드)
     name_to_fids = {}
     for f in funcs:
         if f["name"]:
             name_to_fids.setdefault(f["name"], set()).add(f["id"])
+
+    def assign(target, prop):
+        if target not in by_id:
+            return
+        name_to_fids.setdefault(prop, set()).add(target)
+        names = by_id[target]["assigned_names"]
+        if prop not in names and len(names) < 3:
+            names.append(prop)
+
+    methods = flow.method_names()
+    for fid in sorted(methods):
+        assign(fid, methods[fid])
     for fid in sorted(facts):
-        for prop, vals in facts[fid].prop_stores:
-            for _, target in sorted(v for v in res.values(fid, vals) if v[0] == "f"):
-                if target not in by_id:
-                    continue
-                name_to_fids.setdefault(prop, set()).add(target)
-                names = by_id[target]["assigned_names"]
-                if prop not in names and len(names) < 3:
-                    names.append(prop)
+        for base, prop, vals in facts[fid].stores:
+            if flow.functions(fid, vals):
+                for target in sorted(t for v in vals for k, t, *_ in flow.targets.get(("value", fid, v), ())
+                                     if k == "f"):
+                    if not (target in methods and prop in ("value", "get", "set")):
+                        assign(target, prop)
+    export_names = {}                           # 함수 id -> module_12_default (모듈이 통째로 내보낸 함수)
+    for holder, prop, fids in flow.fields():    # Object.defineProperty 로 내보낸 함수
+        for target in fids:
+            if (holder[0], prop) in (("X", "default"), ("module", "exports")):
+                export_names.setdefault(target, "module_%d_%s" % (holder[1], prop))
+            if not (target in methods and prop in ("value", "get", "set")):
+                assign(target, prop)
+    for f in funcs:
+        f["label"] = pick_label(f, methods.get(f["id"]), flow.module_ids.get(f["id"]),
+                                export_names.get(f["id"]))
 
     refs, var_calls, seen = [], {}, set()
 
@@ -308,15 +433,19 @@ def build_refs(hf, funcs, codes):
                     add(addr, "c" if ins.name.startswith("CallDirect") else "f", v, i)
             if ins.offset not in calls:
                 continue
-            found = res.values(fid, calls[ins.offset])
-            exact = {v[1] for v in found if v[0] == "f" and v[1] in by_id}
+            vals = calls[ins.offset]
+            exact = {t for t in flow.functions(fid, vals) if t in by_id}
+            exact |= {modules[m][0] for m in flow.required(fid, ins, vals)}
             if len(exact) > MAX_VAR_TARGETS:
                 exact = set()
-            guess = {t for v in found if v[0] == "p" for t in name_to_fids.get(v[1], ())}
+            guess = set()
+            if not exact:
+                guess = {t for v in res.values(fid, vals) if v[0] == "g" and v[2] not in NOT_GUESSED
+                         for t in name_to_fids.get(v[2], ())}
             op_index = [i for i, (t, _, _) in enumerate(ins.operands) if t.startswith("Reg")][1]
-            for t in sorted(exact | (guess if len(guess) <= MAX_CALL_CANDIDATES else set())):
+            for t in sorted(exact or (guess if len(guess) <= MAX_CALL_CANDIDATES else ())):
                 add(addr, "c", t, op_index)
-            if exact and any(v[0] == "l" for v in calls[ins.offset]):
+            if exact and any(v[0] != "f" for v in vals):
                 old = var_calls.setdefault(addr, [])
                 old.extend(t for t in sorted(exact) if t not in old)
-    return refs, var_calls
+    return refs, var_calls, modules

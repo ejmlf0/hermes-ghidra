@@ -197,8 +197,8 @@ EOL 주석 `-> closures: #8:anon_8`은 `main`이 8번 함수를 클로저로 만
 
 ![Function Call Graph](images/11_call_graph.png)
 
-> 호출 참조 중 `CallDirect`가 아닌 것은 추정입니다. 레지스터와 바깥 함수의 변수에 담긴 함수를 추적하고,
-> 속성 이름(`isJailbroken`, `onSubmit`)으로 후보를 찾습니다. 내장 함수 호출(`print`, `JSON.stringify`)은 연결하지 않습니다.
+> 호출 참조 중 `CallDirect`가 아닌 것은 추정입니다. 레지스터, 바깥 함수의 변수, 객체 속성, 모듈에 담긴 함수를 추적하고,
+> 그래도 모르면 속성 이름(`isJailbroken`, `onSubmit`)으로 후보를 찾습니다. 내장 함수 호출(`print`, `JSON.stringify`)은 연결하지 않습니다.
 
 ## 7. 디컴파일러로 읽기
 

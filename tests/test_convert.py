@@ -210,6 +210,36 @@ class Xref(unittest.TestCase):
                    if kind == "c" and f["offset"] <= a < f["offset"] + f["size"]}
             self.assertEqual(got, {"to_other"})
 
+    def test_react_native_modules(self):
+        """require 로 가져온 모듈의 함수, 클래스 메서드, getter 로 이어지는지 확인한다."""
+        for meta, _ in self.each("probe_metro_v*.hbc"):
+            fns = {f["id"]: f for f in meta["functions"]}
+            self.assertEqual([(m, deps) for m, _, deps in meta["modules"]], [
+                (10, []), (11, []), (12, []), (13, []), (14, [13, 10]), (20, [11, 10, 12, 14]), (21, [20])])
+            for m, fid, _ in meta["modules"]:
+                self.assertEqual(fns[fid]["label"], "module_%d" % m)
+            screen = next(f for f in fns.values() if f["label"] == "screen")
+            got = {}
+            for a, kind, t, _ in sorted(meta["refs"]):
+                if kind == "c" and screen["offset"] <= a < screen["offset"] + screen["size"]:
+                    got.setdefault(a, []).append(fns[t]["label"])
+            want = [["to_sign"], ["module_10_default"], ["to_getter"], ["to_whole"], ["module_12"], ["to_whole"],
+                    ["to_class"], ["to_expired"], ["to_sign"], ["module_10"], ["to_sign"]]
+            if meta["hbc_version"] >= 98:       # f.call 을 내장 함수인지에 따라 두 갈래로 컴파일한다
+                want.append(["to_sign"])
+            self.assertEqual(list(got.values()), want)
+
+    def test_labels_replace_minified_names(self):
+        for meta, _ in self.each("probe_metro_v*.hbc"):
+            labels = {(f["name"], f["label"]) for f in meta["functions"]}
+            self.assertLessEqual({("s", "to_sign"), ("t", "to_getter"), ("k", "to_class"), ("value", "to_expired"),
+                                  ("get", "to_size"), ("load", "load"), ("", "module_11_exports"), ("", "to_proto")}, labels)
+
+    def test_literal_with_parent(self):
+        """{__proto__: null, ...} 의 리터럴은 부모 레지스터가 앞에 있어 오퍼랜드 위치가 다르다 (v98 부터)."""
+        for meta, _ in self.each("probe_metro_v9[89].hbc"):
+            self.assertIn("{'first': 1, 'second': 'two', 'third': null}", [t for _, t in meta["literal_notes"]])
+
 
 class Processor(unittest.TestCase):
     def test_table_covers_released_versions(self):
