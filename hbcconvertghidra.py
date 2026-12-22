@@ -225,8 +225,8 @@ def main():
     log("상호참조: 문자열 %d, 클로저 %d, 호출 %d" % (kinds.get("s", 0), kinds.get("f", 0), kinds.get("c", 0)))
     listing = os.path.join(out, "modules.tsv")
     if modules:
-        log("React Native 모듈: %d개 (앱 후보 %d개, modules.tsv)" % (
-            len(modules), write_modules(listing, hf, funcs, codes, xrefs)))
+        log("React Native 모듈: %d개 (앱 후보 %d개, 묶음 %d개, modules.tsv)" % (
+            (len(modules),) + write_modules(listing, hf, funcs, codes, xrefs)))
     elif os.path.isfile(listing):               # 같은 폴더에 다시 변환할 때 예전 목록을 남기지 않는다
         os.remove(listing)
 

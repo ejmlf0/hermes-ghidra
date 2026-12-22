@@ -191,8 +191,8 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
   | same bundle, v99 | 51% | 52% | 52% |
 
 - The JS of that React Native app (v96) was run in Node.js and compared with the functions actually called. Of the calls resolved through variables, properties and modules, 3,618 of 3,619 were right; of those inferred by name, 653 of 661 (99%). All 1,884 `require` calls led to the right module. Calls that never ran could not be compared.
-- Of the 707 modules in the same app, `modules.tsv` marks 19 as likely app code (`앱 후보`). All 5 hand-written modules are among them; the other 14 belong to a library it did not recognize (parts of lodash). In an app with about 20 more libraries (1,380 modules) it marks 23, including all 8 hand-written modules.
-- Libraries are recognized from a list in `modules.py`. An app using large libraries that are not listed can get hundreds of candidates: the 1,380-module app had 684 before its libraries were added to the list. Rows are ordered by distance from the entry module, so app code still tends to come first.
+- Of the 707 modules in the same app, `modules.tsv` marks exactly the 5 hand-written ones as likely app code (`앱 후보`). In another app built mostly from libraries that are not listed (1,991 modules) it leaves 132 candidates and 9 groups (`묶음`), with all 59 hand-written modules among the candidates.
+- Libraries are recognized by exported names and by the import graph. Small ones (5 modules or fewer) stay among the candidates, and an app folder isolated from the rest of the code can become a group. These numbers come from test apps written for this purpose, not from published production apps.
 - [Regression tests](tests/README.md) check that `switch`, `try`/`catch`, calls with many arguments, `delete` and generators come out right in the decompiler. Zero failures does not mean every detail is exact, so check important findings against `out.hasm`.
 
 <details>

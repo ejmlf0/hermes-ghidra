@@ -283,6 +283,19 @@ class Xref(unittest.TestCase):
                                {2: ["NativeModules", "StyleSheet", "Platform"], 3: ["Card"]}, set(), {1}, 0)
         self.assertEqual(got[1][0], "앱 후보")
 
+    def test_module_groups(self):
+        """목록에 없는 라이브러리는 대표 모듈 하나로 묶고, 공용 모듈을 많이 쓰는 앱 폴더는 묶지 않는다."""
+        lib, shared, screens = list(range(100, 110)), list(range(20, 26)), list(range(30, 38))
+        deps = {0: [1], 1: [100, 10] + shared, 10: screens}
+        deps.update({m: [m + 1] if m < 109 else [100] for m in lib})        # 안쪽끼리 서로 가져온다
+        deps[100] = lib[1:] + [20]
+        deps.update({m: [] for m in shared})
+        deps.update({m: [20 + m % 6, 21] for m in screens})
+        mods = {m: (m, d) for m, d in deps.items()}
+        kinds = modules.classify(mods, {}, set(), set(), 0)
+        self.assertEqual(modules.find_groups(mods, 0, kinds), {100: set(lib)})
+        self.assertEqual(modules.find_groups(mods, None, kinds), {})
+
     def test_module_list_cells(self):
         """번들에서 온 글자가 표를 깨거나 엑셀 수식이 되지 않는다."""
         self.assertEqual(modules._cell("=HYPERLINK(1)"), "'=HYPERLINK(1)")

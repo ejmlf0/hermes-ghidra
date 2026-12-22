@@ -3,15 +3,20 @@
 modules.py - React Native 모듈 목록(modules.tsv)을 만든다 (hbcconvertghidra.py 가 쓴다).
 
 번들에는 파일 이름이 없어 어느 모듈이 앱 코드인지 바로 알 수 없다. 시작 모듈에서 require 를 따라 내려가되,
-내보낸 이름으로 알아볼 수 있는 라이브러리와 그 안쪽을 빼면 앱 코드가 거의 앞쪽에 남는다. 알아보지 못한 라이브러리도
-앱 후보로 나온다.
+내보낸 이름으로 알아볼 수 있는 라이브러리와 그 안쪽을 빼면 앱 코드가 거의 앞쪽에 남는다.
+
+알아보지 못한 라이브러리는 import 관계로 묶는다. 라이브러리는 대표 모듈을 거쳐야만 안쪽에 닿고, 안쪽 모듈은 바깥
+모듈을 거의 가져오지 않는다. 앱의 화면 폴더는 공용 모듈을 많이 가져와 묶이지 않는다. 앱에서도 홀로 떨어진
+폴더는 묶일 수 있어 라이브러리라고 하지 않고 "묶음"으로 적는다.
 """
-APP, LIBRARY, UNREACHED = "앱 후보", "라이브러리", "기타"
+APP, GROUP, INNER, LIBRARY, UNREACHED = "앱 후보", "묶음", "묶음 안쪽", "라이브러리", "기타"
 HEADER = ("구분", "모듈", "함수", "단계", "내보낸 이름", "네이티브 모듈", "주요 문자열", "가져오는 모듈")
 MAX_STRINGS = 12
 MAX_STRING_LEN = 80
 MAX_EXPORTS = 20
 BABEL = "babel helper"
+MIN_GROUP = 6                       # 묶음으로 볼 최소 모듈 수
+MAX_INNER_GROUPS = 4                # 안에 묶음이 이보다 많으면 여러 라이브러리를 쓰는 앱 코드로 본다
 # 이 이름들을 모두 내보내면 그 라이브러리로 본다
 KNOWN = (
     ("react-native", ("NativeModules", "StyleSheet", "Platform")),
@@ -100,6 +105,68 @@ def classify(modules, exports, helpers, reexports, entry):
             for m in modules}
 
 
+def _dominators(modules, entry):
+    """{모듈: 바로 위 지배 모듈}, 그리고 지배 모듈이 먼저 나오는 순서. entry 에서 닿는 모듈만 본다.
+    a 가 b 를 지배한다 = 시작 모듈에서 b 로 가는 모든 길이 a 를 지난다."""
+    order, seen, todo = [], {entry}, [(entry, iter(modules[entry][1]))]
+    while todo:
+        m, deps = todo[-1]
+        d = next((d for d in deps if d in modules and d not in seen), None)
+        if d is None:
+            order.append(m)
+            todo.pop()
+        else:
+            seen.add(d)
+            todo.append((d, iter(modules[d][1])))
+    order.reverse()
+    index = {m: i for i, m in enumerate(order)}
+    users = {m: [] for m in order}
+    for m in order:
+        for d in modules[m][1]:
+            if d in index:
+                users[d].append(m)
+    above, changed = {entry: entry}, True
+    while changed:
+        changed = False
+        for m in order[1:]:
+            top = None
+            for u in users[m]:
+                if u in above:
+                    if top is None:
+                        top = u
+                    while top != u:
+                        if index[top] > index[u]:
+                            top = above[top]
+                        else:
+                            u = above[u]
+            if above.get(m) != top:
+                above[m], changed = top, True
+    return above, order
+
+
+def find_groups(modules, entry, kinds):
+    """앱 후보 가운데 라이브러리처럼 외따로 뭉친 것들. {대표 모듈: 안쪽까지의 모듈 집합}"""
+    if entry not in modules:
+        return {}
+    app = {m for m, (kind, _) in kinds.items() if kind == APP}
+    above, order = _dominators(modules, entry)
+    inside = {m: {m} if m in app else set() for m in order}
+    groups = {}
+    for m in reversed(order):                   # 안쪽부터
+        if m != entry:
+            inside[above[m]] |= inside[m]
+        own = inside.pop(m)
+        if m not in app or kinds[m][1] < 2 or len(own) < MIN_GROUP:
+            continue
+        outer = {d for x in own for d in modules[x][1] if d in app and d not in own}
+        inner = [g for g in groups if g in own]
+        if len(outer) <= max(2, len(own) // 10) and len(inner) <= MAX_INNER_GROUPS:
+            for g in inner:
+                del groups[g]
+            groups[m] = own
+    return groups
+
+
 def _rank(text):
     """진단할 때 먼저 볼 문자열일수록 작은 값: URL, 경로, 키처럼 생긴 것, 낱말, 문장."""
     if "://" in text:
@@ -122,9 +189,18 @@ def _short(text):
 
 
 def write_modules(path, hf, funcs, codes, xrefs):
-    """modules.tsv 를 쓴다. 반환: 앱 후보 모듈 수"""
+    """modules.tsv 를 쓴다. 반환: (앱 후보 모듈 수, 묶음 수)"""
     by_id = {f["id"]: f for f in funcs}
     kinds = classify(xrefs.modules, xrefs.exports, xrefs.helpers, xrefs.reexports, xrefs.entry)
+    groups = find_groups(xrefs.modules, xrefs.entry, kinds)
+    for g, members in groups.items():
+        for m in members:
+            kinds[m] = ("%s (%d개)" % (GROUP, len(members)) if m == g else "%s (%d)" % (INNER, g), kinds[m][1])
+
+    def section(m):
+        """앱 후보, 묶음 대표, 묶음 안쪽, 라이브러리, 기타 순."""
+        kind = kinds[m][0]
+        return next(i for i, k in enumerate((APP, GROUP + " (", INNER, LIBRARY, UNREACHED)) if kind.startswith(k))
 
     def rows():
         for m, (fid, deps) in xrefs.modules.items():
@@ -148,7 +224,7 @@ def write_modules(path, hf, funcs, codes, xrefs):
             names = xrefs.exports.get(m, [])
             strings = sorted(found, key=_rank)[:MAX_STRINGS]
             kind, depth = kinds[m]
-            yield (kind != APP, kind == UNREACHED, len(kinds) if depth is None else depth, m), (
+            yield (section(m), len(kinds) if depth is None else depth, m), (
                 kind, str(m), "F%d" % fid, "" if depth is None else str(depth),
                 ", ".join(names[:MAX_EXPORTS]) + (", ..." if len(names) > MAX_EXPORTS else ""),
                 ", ".join(native), ", ".join(_short(s) for s in strings),
@@ -158,4 +234,4 @@ def write_modules(path, hf, funcs, codes, xrefs):
         fp.write("\t".join(HEADER) + "\n")
         for _, row in sorted(rows()):
             fp.write("\t".join(_cell(c) for c in row) + "\n")
-    return sum(kind == APP for kind, _ in kinds.values())
+    return sum(kind == APP for kind, _ in kinds.values()), len(groups)
