@@ -105,7 +105,7 @@ def from_hbc(hf, hasm_path):
     반환: (함수 메타 목록, {함수 id: 명령 목록}, {주소: 리터럴 내용})"""
     funcs, codes, literals = [], {}, {}
     names = {f.id: f.name for f in hf.functions}
-    with open(hasm_path, "w", encoding="utf-8") as out:
+    with open(hasm_path, "w", encoding="utf-8", errors="backslashreplace") as out:  # 짝 없는 서로게이트
         out.write("; Hermes bytecode v%d, %d functions, %d strings\n" %
                   (hf.version, len(hf.functions), len(hf.strings)))
         for fn in hf.functions:
@@ -238,7 +238,8 @@ def main():
             "call_names": sorted(xrefs.call_names.items()),
             "modules": [[m, fid, deps, xrefs.exports[m]] for m, (fid, deps) in sorted(modules.items())],
             "string_values": {str(i): short_str(v) for i, v in enumerate(string_names or [])}}
-    with open(os.path.join(out, "hermes_ghidra.json"), "w", encoding="utf-8") as fp:
+    with open(os.path.join(out, "hermes_ghidra.json"), "w", encoding="utf-8",
+              errors="backslashreplace") as fp:      # 짝 없는 서로게이트는 \ud800 으로 쓴다 (JSON 표기와 같다)
         json.dump(meta, fp, ensure_ascii=False)
 
     if os.path.isfile(IMPORTER):

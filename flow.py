@@ -20,6 +20,7 @@ Babel 이 넣는 _interopRequireDefault, Object.defineProperty(exports, 이름, 
 MODULE_PARAMS = {2: "req", 3: "rdef", 4: "rall", 5: "module", 6: "X", 7: "deps"}
 MODULE_PARAM_COUNT = 8              # this 와 위 인자 7개
 NATIVE_TABLES = ("NativeModules", "nativeModuleProxy")
+MODULE_PARAM_NAMES = {1: "global", 2: "require"}
 MAX_NAME_DEPTH = 6                  # 호출 이름을 만들 때 거슬러 올라가는 단계
 MAX_NAME_LEN = 120
 HOLDERS = ("f", "o", "X", "module")     # 속성을 저장할 수 있는 대상
@@ -64,6 +65,7 @@ class Flow:
         self.registries = {m for m, (fid, _) in modules.items() if fid in facts and any(
             name == "getEnforcing" for _, name, _ in facts[fid].stores)}    # TurboModuleRegistry
         self.written = {}                       # 대상 -> {저장된 속성 이름: None}
+        self.reexports = set()                  # export * from 이 있는 모듈 id
         self.interop = {fid for fid, f in facts.items() if self._is_interop(f)}
         self.targets = {}                       # 노드 -> {대상: None}  (넣은 순서를 지켜 결과가 늘 같다)
         self._next, self._watch, self._queue, self._seen = {}, {}, [], set()
@@ -291,7 +293,12 @@ class Flow:
                 self._edge(self._field(d, "value"), content)
                 self._on(self._field(d, "get"), lambda g: self._returned(g, content))
 
+        args = self.facts[fid].results[off][1]
+        by_param = len(args) > 2 and ("P", 1) in args[2]
+
         def target(t):
+            if t[0] == "X" and by_param and fid not in self.module_ids:
+                self.reexports.add(t[1])        # Object.keys(m).forEach(function (key) { defineProperty(exports, key, ...) })
             if t[0] in HOLDERS:
                 self._on(self._arg(fid, off, 2), lambda s: s[0] == "s" and s[1] < len(self.strings) and
                          self._edge(content, self._write(t, self.strings[s[1]])))
@@ -358,12 +365,26 @@ class Flow:
         found = {self._describe_one(fid, v, depth) for v in vals}
         return found.pop() if len(found) == 1 else "?"
 
+    def _stored(self, fid, v):
+        """환경 슬롯 값 v 에 저장되는 {(저장한 함수 id, 값)}."""
+        return {s for site in self.res.env(fid, v[1]) for s in self.res.slots.get((site, v[2]), ())}
+
+    def _describe_outer(self, fid, owner, v, depth):
+        """바깥 함수에서 저장한 값의 이름. 바깥 함수의 this 와 arg1 은 이 함수의 것이 아니므로 "?" 로 바꾼다."""
+        text = self._describe_one(owner, v, depth)
+        root, dot, rest = text.partition(".")
+        if owner != fid and (root == "this" or root.startswith("arg") and root[3:].isdigit()):
+            return "?" + dot + rest
+        return text
+
     def _describe_one(self, fid, v, depth):
         kind, f = v[0], self.facts[fid]
         if kind in ("g", "l", "r"):             # 무엇인지 알면 꺼낸 과정 대신 그 이름을 쓴다
             known = self.targets.get(("value", fid, v), ())
-            for native in (t[1] for t in known if t[0] == "nat"):
-                return "NativeModules." + native
+            stored = self._stored(fid, v) if kind == "l" else ()
+            natives = {t[1] for t in known if t[0] == "nat"}
+            if natives and len(stored) < 2:     # 여러 값이 들어가는 변수는 아래에서 값마다 견준다
+                return "NativeModules." + natives.pop() if len(natives) == 1 else "?"
             for t in known:
                 if t[0] == "w":
                     known = list(known) + list(self.targets.get(t[1], ()))
@@ -373,6 +394,8 @@ class Flow:
         if kind == "b":
             return v[1]
         if kind == "P":
+            if fid in self.module_ids and v[1] in MODULE_PARAM_NAMES:
+                return MODULE_PARAM_NAMES[v[1]]
             return "this" if v[1] == 0 else "arg%d" % v[1]
         if kind == "G":
             return "global"
@@ -385,8 +408,7 @@ class Flow:
         if kind == "r" and v[1] in f.results:
             return self._describe(fid, f.results[v[1]][0], depth - 1) + "()"
         if kind == "l":
-            stored = {s for site in self.res.env(fid, v[1]) for s in self.res.slots.get((site, v[2]), ())}
-            found = {self._describe_one(owner, value, depth - 1) for owner, value in stored} if depth > 1 else ()
+            found = {self._describe_outer(fid, owner, value, depth - 1) for owner, value in stored} if depth > 1 else ()
             return found.pop() if len(found) == 1 else "?"
         return "?"
 

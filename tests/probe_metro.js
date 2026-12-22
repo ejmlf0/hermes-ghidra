@@ -71,6 +71,13 @@ __d(function (g, r, i, a, m, e, d) {
   var n = r(d[0]);
   e.exists = function exists(p) { try { return n.NativeModules.FileCheck.exists(p); } catch (y) { return y; } };
   e.vault = function (p) { try { return n.TurboModuleRegistry.get("Vault").open(JSON.stringify(p)); } catch (y) { return y; } };
+  // 바깥 함수의 인자와 두 갈래로 갈리는 네이티브 모듈은 이름을 단정할 수 없다
+  e.outer = function (cb) { return function inner_cb(p) { return cb.run(p); }; };
+  e.either = function (c) {
+    var k = c ? n.NativeModules.FileCheck : n.NativeModules.Vault;
+    return function picked(p) { return k.scan(p); };
+  };
+  e.lone = "\uD800 lone";       // 짝 없는 서로게이트
 }, 30, [31]);
 // 31, 32: react-native 처럼 보이는 라이브러리와 그 안쪽 모듈
 __d(function (g, r, i, a, m, e, d) {

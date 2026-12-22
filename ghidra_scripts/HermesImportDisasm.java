@@ -176,7 +176,7 @@ public class HermesImportDisasm extends GhidraScript {
                 String lit = lits.get(k).getAsString();
                 plate.append("\nliteral: ").append(lit.length() > 120 ? lit.substring(0, 120) + "..." : lit);
             }
-            setPlateComment(a, plate.toString());
+            setPlateComment(a, plate.toString().replace("*/", "* /"));     // 디컴파일 결과의 주석이 끊기지 않게
 
             if (clos.size() > 0) {
                 StringBuilder eol = new StringBuilder("-> closures: ");

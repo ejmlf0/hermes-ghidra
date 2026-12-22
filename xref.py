@@ -368,7 +368,7 @@ def pick_label(func, method_name, module_ids, export_name):
     return name
 
 
-Xrefs = namedtuple("Xrefs", "refs var_calls call_names modules exports native helpers entry")
+Xrefs = namedtuple("Xrefs", "refs var_calls call_names modules exports native helpers reexports entry")
 
 
 def build_refs(hf, funcs, codes):
@@ -384,7 +384,7 @@ def build_refs(hf, funcs, codes):
       modules = {모듈 id: (factory 함수 id, [의존 모듈 id 또는 None])}
       exports = {모듈 id: [내보낸 이름]}
       native = {함수 id: [쓰는 네이티브 모듈 이름]}
-      helpers = Babel 도우미 모듈 id 들, entry = 앱을 시작하는 모듈 id
+      helpers = Babel 도우미 모듈 id 들, reexports = export * from 이 있는 모듈 id 들, entry = 앱을 시작하는 모듈 id
     """
     by_id = {f["id"]: f for f in funcs}
     fns = {f.id: f for f in hf.functions}
@@ -468,4 +468,4 @@ def build_refs(hf, funcs, codes):
                 old = var_calls.setdefault(addr, [])
                 old.extend(t for t in sorted(exact) if t not in old)
     return Xrefs(refs, var_calls, call_names, modules, {m: flow.exports(m) for m in modules},
-                 flow.native_users(), flow.babel_helpers(), find_entry(facts, modules))
+                 flow.native_users(), flow.babel_helpers(), flow.reexports, find_entry(facts, modules))

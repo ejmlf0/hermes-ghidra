@@ -250,6 +250,9 @@ class Xref(unittest.TestCase):
             self.assertNotIn("c", inside("exists", meta["refs"]))
             self.assertIn("NativeModules.Vault.open", inside("vault", meta["call_names"]))
             self.assertIn("JSON.stringify", inside("vault", meta["call_names"]))
+            self.assertEqual(inside("inner_cb", meta["call_names"]), ["?.run"])
+            self.assertEqual(inside("picked", meta["call_names"]), ["?.scan"])
+            self.assertIn("\\ud800 lone", meta["string_values"].values())
 
     def test_module_list(self):
         for p in sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_metro_v*.hbc"))):
@@ -262,8 +265,23 @@ class Xref(unittest.TestCase):
                 self.assertEqual([kinds[m] for m in (31, 32)], ["라이브러리 (react-native)"] * 2)
                 self.assertEqual(rows[0][1], "21")
                 row = next(r for r in rows if r[1] == "30")
-                self.assertEqual((row[4], row[5]), ("exists, vault", "FileCheck, Vault"))
+                self.assertEqual((row[4], row[5]), ("exists, vault, outer, either, lone", "FileCheck, Vault"))
                 self.assertIn("https://library.example/", next(r for r in rows if r[1] == "32")[6])
+
+    def test_module_kinds(self):
+        """라이브러리에서 닿는 모듈은 앱에서 바로 가져와도 라이브러리다. export * 로 모은 이름도 알아본다."""
+        mods = {0: (0, [1, 2, 3, 6]), 1: (1, [4]), 2: (2, [3]), 3: (3, []), 4: (4, []),
+                5: (5, []), 6: (6, [7, 8]), 7: (7, []), 8: (8, [])}
+        exports = {1: ["screen", "createStackNavigator"], 2: ["NativeModules", "StyleSheet", "Platform"],
+                   7: ["format", "parseISO"], 8: ["addDays"]}
+        got = modules.classify(mods, exports, set(), {6}, 0)
+        self.assertEqual({m: k for m, (k, _) in got.items()}, {
+            0: "앱 후보", 1: "앱 후보", 4: "앱 후보", 5: "기타", 2: "라이브러리 (react-native)", 3: "라이브러리 (react-native)",
+            6: "라이브러리 (date-fns)", 7: "라이브러리 (date-fns)", 8: "라이브러리 (date-fns)"})
+        # 앱의 모음 모듈이 react-native 를 함께 가져와도 라이브러리가 되지 않는다
+        got = modules.classify({0: (0, [1]), 1: (1, [2, 3]), 2: (2, []), 3: (3, [])},
+                               {2: ["NativeModules", "StyleSheet", "Platform"], 3: ["Card"]}, set(), {1}, 0)
+        self.assertEqual(got[1][0], "앱 후보")
 
     def test_module_list_cells(self):
         """번들에서 온 글자가 표를 깨거나 엑셀 수식이 되지 않는다."""

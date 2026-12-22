@@ -3,7 +3,7 @@
 modules.py - React Native 모듈 목록(modules.tsv)을 만든다 (hbcconvertghidra.py 가 쓴다).
 
 번들에는 파일 이름이 없어 어느 모듈이 앱 코드인지 바로 알 수 없다. 시작 모듈에서 require 를 따라 내려가되,
-내보낸 이름으로 알아볼 수 있는 라이브러리에서 멈추면 앱 코드가 거의 앞쪽에 남는다. 알아보지 못한 라이브러리도
+내보낸 이름으로 알아볼 수 있는 라이브러리와 그 안쪽을 빼면 앱 코드가 거의 앞쪽에 남는다. 알아보지 못한 라이브러리도
 앱 후보로 나온다.
 """
 APP, LIBRARY, UNREACHED = "앱 후보", "라이브러리", "기타"
@@ -22,19 +22,34 @@ KNOWN = (
     ("lodash", ("debounce", "throttle", "cloneDeep")),
     ("moment", ("isMoment", "duration")),
     ("@react-navigation", ("NavigationContainer", "useLinkTo")),
-    ("@react-navigation", ("createNativeStackNavigator",)),
-    ("@react-navigation", ("createStackNavigator",)),
-    ("@react-navigation", ("createBottomTabNavigator",)),
-    ("@react-navigation", ("createDrawerNavigator",)),
+    ("@react-navigation", ("createNativeStackNavigator", "NativeStackView")),
+    ("@react-navigation", ("createStackNavigator", "CardStyleInterpolators")),
+    ("@react-navigation", ("createBottomTabNavigator", "BottomTabBar")),
+    ("@react-navigation", ("createDrawerNavigator", "DrawerContent")),
     ("redux", ("createStore", "combineReducers")),
     ("react-redux", ("useSelector", "useDispatch", "connect")),
     ("@reduxjs/toolkit", ("configureStore", "createSlice")),
     ("@tanstack/react-query", ("QueryClient", "useQuery")),
     ("mobx", ("observable", "makeObservable")),
     ("react-native-reanimated", ("useSharedValue", "withTiming")),
-    ("react-native-gesture-handler", ("GestureHandlerRootView",)),
+    ("react-native-gesture-handler", ("GestureHandlerRootView", "PanGestureHandler")),
     ("react-native-safe-area-context", ("SafeAreaProvider", "useSafeAreaInsets")),
     ("react-native-screens", ("enableScreens", "ScreenStack")),
+    ("react-native-svg", ("RNSVGCircle", "RNSVGPath")),
+    ("react-native-device-info", ("getAndroidId", "getBatteryLevel", "getApiLevel")),
+    ("react-native-keychain", ("canImplyAuthentication", "setGenericPassword")),
+    ("react-native-mmkv", ("useMMKV", "useMMKVString")),
+    ("react-native-toast-message", ("BaseToast", "ErrorToast")),
+    ("@react-native-firebase", ("SDK_VERSION", "firebase")),
+    ("i18next", ("createInstance", "changeLanguage")),
+    ("react-i18next", ("useTranslation", "initReactI18next")),
+    ("formik", ("Formik", "useFormik")),
+    ("yup", ("ValidationError", "addMethod")),
+    ("zustand", ("create", "createStore", "useStore")),
+    ("date-fns", ("format", "parseISO", "addDays")),
+    ("dayjs", ("isDayjs", "extend")),
+    ("uuid", ("v4", "validate", "NIL")),
+    ("buffer", ("Buffer", "SlowBuffer")),
 )
 
 
@@ -45,8 +60,24 @@ def library_name(exports, is_babel_helper):
     return next((lib for lib, need in KNOWN if names.issuperset(need)), None)
 
 
-def classify(modules, exports, helpers, entry):
-    """{모듈 id: (구분, 단계)}. 단계는 시작 모듈에서 require 를 몇 번 거치는지다."""
+def _known_libraries(modules, exports, helpers, reexports):
+    """{모듈 id: 라이브러리 이름}. export * from 으로 모은 모듈은 가져온 모듈들의 이름도 함께 본다."""
+    known = {m: library_name(exports.get(m, ()), m in helpers) for m in modules}
+    for m in sorted(reexports):
+        if m in known and not known[m]:
+            names = set(exports.get(m, ()))
+            for d in modules[m][1]:
+                if d in modules and not library_name(exports.get(d, ()), d in helpers):
+                    names.update(exports.get(d, ()))
+            known[m] = library_name(names, False)
+    return known
+
+
+def classify(modules, exports, helpers, reexports, entry):
+    """{모듈 id: (구분, 단계)}. 단계는 시작 모듈에서 require 를 몇 번 거치는지다.
+
+    라이브러리는 앱 코드를 가져오지 않으므로, 알아본 라이브러리에서 닿는 모듈은 모두 라이브러리로 본다.
+    """
     def spread(starts, into, stop):
         todo = list(starts)
         for m in todo:                          # 너비 우선
@@ -55,21 +86,17 @@ def classify(modules, exports, helpers, entry):
                     into[d] = into[m] + 1
                     todo.append(d)
 
-    known = {m: library_name(exports.get(m, ()), m in helpers) for m in modules}
-    app = {}
-    if entry in modules and not known[entry]:
-        app[entry] = 0
-        spread([entry], app, lambda m: known[m])
-    owner, depth = {}, {m: d for m, d in app.items()}
-    spread(list(app), depth, lambda m: False)
-    for m in sorted(modules, key=lambda m: (depth.get(m, len(modules)), m)):
-        if known[m] and m not in owner:         # 라이브러리 안쪽 모듈에는 먼저 닿은 라이브러리 이름을 붙인다
-            owner[m] = known[m]
+    depth = {entry: 0} if entry in modules else {}
+    spread(list(depth), depth, lambda m: False)
+    known = _known_libraries(modules, exports, helpers, reexports)
+    known.pop(entry, None)
+    owner = {}
+    for m in sorted((m for m in known if known[m]), key=lambda m: (depth.get(m, len(modules)), m)):
+        if m not in owner:                      # 안쪽 모듈에는 먼저 닿은 라이브러리 이름을 붙인다
             reach = {m: 0}
-            spread([m], reach, lambda d: known[d] or d in app or d in owner)
-            for d in reach:
-                owner[d] = known[m]
-    return {m: (APP if m in app else "%s (%s)" % (LIBRARY, owner[m]) if m in owner else UNREACHED, depth.get(m))
+            spread([m], reach, lambda d: known.get(d) or d in owner or d == entry)
+            owner.update((d, known[m]) for d in reach)
+    return {m: ("%s (%s)" % (LIBRARY, owner[m]) if m in owner else APP if m in depth else UNREACHED, depth.get(m))
             for m in modules}
 
 
@@ -97,7 +124,7 @@ def _short(text):
 def write_modules(path, hf, funcs, codes, xrefs):
     """modules.tsv 를 쓴다. 반환: 앱 후보 모듈 수"""
     by_id = {f["id"]: f for f in funcs}
-    kinds = classify(xrefs.modules, xrefs.exports, xrefs.helpers, xrefs.entry)
+    kinds = classify(xrefs.modules, xrefs.exports, xrefs.helpers, xrefs.reexports, xrefs.entry)
 
     def rows():
         for m, (fid, deps) in xrefs.modules.items():
