@@ -208,13 +208,14 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 
 - The JS of that React Native app (v96) was run in Node.js and compared with the functions actually called. Of the calls resolved through variables, properties and modules, 3,618 of 3,619 were right; of those inferred by name, 653 of 661 (99%). All 1,884 `require` calls led to the right module. Calls that never ran could not be compared.
 - Of the 707 modules in the same app, `modules.tsv` marks exactly the 5 hand-written ones as likely app code (`앱 후보`). In another app built mostly from libraries that are not listed (1,991 modules) it leaves 132 candidates and 9 groups (`묶음`), with all 59 hand-written modules among the candidates.
-- Libraries are recognized by exported names and by the import graph. Small ones (5 modules or fewer) stay among the candidates, and an app folder isolated from the rest of the code can become a group. These numbers come from test apps written for this purpose, not from published production apps.
+- Libraries are recognized by exported names and by the import graph. Small ones (5 modules or fewer) stay among the candidates, and an app folder isolated from the rest of the code can become a group. These numbers come from test apps written for this purpose.
+- 15 bundles taken from the release APKs of 7 open-source apps (LNReader, PocketPal, Zeus, BlueWallet, Mattermost, Bluesky, Joplin; v76–v99, 3.5–38.5 MB, 19,000–69,000 functions) all converted with no disassembly failures. Checked against the source of 6 of them, `findings.tsv` had 152 of the 153 URLs in the bundles (the other is an XML namespace, left out on purpose) and 247 of 248 API paths. Closed-source commercial apps have not been measured.
 - [Regression tests](tests/README.md) check that `switch`, `try`/`catch`, calls with many arguments, `delete` and generators come out right in the decompiler. Zero failures does not mean every detail is exact, so check important findings against `out.hasm`.
 
 <details>
 <summary>Details</summary>
 
-- The extension's analysis gives the same results as the Python converter on the 45 test bundles, 4 React Native 0.76 app bundles and 150 damaged bundles. Programs opened by the extension from the test bundles match those built by the importer (Ghidra 11.3.2 and 12.1.4).
+- The extension's analysis gives the same results as the Python converter on the 48 test bundles, 4 React Native 0.76 app bundles, the 15 open-source app bundles above and 150 damaged bundles. Programs opened by the extension from the test bundles match those built by the importer (Ghidra 11.3.2 and 12.1.4).
 - slaspecs for all 31 versions pass the sleigh compilers of Ghidra 11.3.2 and 12.1.4.
 - The regression tests decompile bundles of 11 versions (v59–v99) in both Ghidra versions and check the contents.
 - `examples/demo_app.js` and `examples/sample.js`, compiled with hermesc (hermes-compiler 0.17.0, HBC v96), checked in the GUI and headless:
@@ -223,7 +224,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 - Bundles built by 7 different Hermes compilers (v76, 83, 84, 89, 96, 98, 99):
   - functions, instructions and operands from `hbc.py` match hermes-dec 100% (hermes-dec used for cross-checking only)
   - every function decompiles in the Ghidra decompiler (0 failures)
-- A synthetic bundle with 8,801 functions (328k instructions): successful decompilation of every function on v76, 89, 98 and 99 (measured with 1.4.3). Converting the React Native app bundle (6,282 functions) takes about 7 seconds; a bundle with that app repeated 6 times (37,337 functions) takes about a minute and 1.4 GB of memory
+- A synthetic bundle with 8,801 functions (328k instructions): successful decompilation of every function on v76, 89, 98 and 99 (measured with 1.4.3). Converting the React Native app bundle (6,282 functions) takes about 7 seconds; a bundle with that app repeated 6 times (37,337 functions) takes about a minute and 1.4 GB of memory. The open-source app bundles above took 24–140 seconds and 0.8–3.4 GB
 - A 130 KB function and large literal buffers (overflow header format) parse and decompile
 - Opcode tables were extracted from `BytecodeList.def` at Hermes release tags; the 27 versions other than v60, 71, 74 and 94 also match hermes-dec's tables in names, numbers and operands
 

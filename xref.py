@@ -108,6 +108,9 @@ def _step(ins, state, hf, this_reg, facts):
             facts.es_module = True
     elif name in ("LoadConstUInt8", "LoadConstInt", "LoadConstZero"):
         new = frozenset([("n", ops[1][1] if len(ops) > 1 else 0)])
+    elif name == "LoadConstDouble":             # 모듈 id 를 32비트보다 큰 수로 붙이는 번들이 있다
+        if ops[1][1].is_integer() and abs(ops[1][1]) < 1 << 53:
+            new = frozenset([("n", int(ops[1][1]))])
     elif name == "GetGlobalObject":
         new = frozenset([("G",)])
     elif name in ("LoadParam", "LoadParamLong"):

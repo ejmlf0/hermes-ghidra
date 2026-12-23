@@ -3,7 +3,7 @@
 flow.py - 객체 속성·모듈·호출 결과를 지나 함수가 어디까지 전달되는지 추적한다 (xref.py 가 쓴다).
 
 xref.py 가 함수마다 모은 사실(_Facts)을 번들 전체에서 잇는다. 특히 Metro 가 나눈 React Native 모듈을 따라간다.
-    __d(function (global, require, importDefault, importAll, module, exports, deps) {...}, id, [deps])
+    __d(function (global, require, importDefault, importAll, module, exports, deps) {...}, id, [deps])   deps 는 없을 수 있다
     require(deps[k]).login(...)      ->  그 모듈이 exports.login 에 넣은 함수
 Babel 이 넣는 _interopRequireDefault, Object.defineProperty(exports, 이름, {get}), _createClass 도 따라간다.
 
@@ -23,6 +23,7 @@ NATIVE_TABLES = ("NativeModules", "nativeModuleProxy")
 MODULE_PARAM_NAMES = {1: "global", 2: "require"}
 MAX_NAME_DEPTH = 6                  # 호출 이름을 만들 때 거슬러 올라가는 단계
 MAX_NAME_LEN = 120
+MAX_TARGETS = 100                   # 값 하나가 가질 수 있는 대상 수. 넘는 것은 버린다 (큰 라이브러리의 공용 함수에서 몇백 개씩 모인다)
 HOLDERS = ("f", "o", "X", "module")     # 속성을 저장할 수 있는 대상
 
 
@@ -33,9 +34,11 @@ def find_modules(facts, functions):
         f = facts[fid]
         for off in sorted(f.results):
             callee, args = f.results[off]
-            if len(args) < 4 or not any(v[0] == "g" and v[2].endswith("__d") for v in callee):
+            if len(args) < 3 or not any(v[0] == "g" and v[2].endswith("__d") for v in callee):
                 continue
-            factory, number, deps = ([v[1] for v in args[i] if v[0] == k] for i, k in ((1, "f"), (2, "n"), (3, "a")))
+            factory, number = ([v[1] for v in args[i] if v[0] == k] for i, k in ((1, "f"), (2, "n")))
+            # 가져오는 모듈이 없으면 최근 Metro 는 deps 를 아예 넘기지 않는다
+            deps = [v[1] for v in args[3] if v[0] == "a"] if len(args) > 3 else [None]
             if len(factory) == len(number) == len(deps) == 1 and factory[0] in functions \
                     and functions[factory[0]].param_count == MODULE_PARAM_COUNT:
                 items = [int(v) if k == "n" and v == v // 1 else None for k, v in f.arrays.get(deps[0], ())]
@@ -96,7 +99,7 @@ class Flow:
     # ---- 전파 ----
     def _add(self, node, target):
         now = self.targets.setdefault(node, {})
-        if target not in now:
+        if target not in now and len(now) < MAX_TARGETS:
             now[target] = None
             self._queue.append((node, target))
 
@@ -367,7 +370,8 @@ class Flow:
 
     def _stored(self, fid, v):
         """환경 슬롯 값 v 에 저장되는 {(저장한 함수 id, 값)}."""
-        return {s for site in self.res.env(fid, v[1]) for s in self.res.slots.get((site, v[2]), ())}
+        found = [self.res.slots.get((site, v[2]), ()) for site in self.res.env(fid, v[1])]
+        return found[0] if len(found) == 1 else {s for part in found for s in part}     # 수천 개인 슬롯이 있어 복사하지 않는다
 
     def _describe_outer(self, fid, owner, v, depth):
         """바깥 함수에서 저장한 값의 이름. 바깥 함수의 this 와 arg1 은 이 함수의 것이 아니므로 "?" 로 바꾼다."""

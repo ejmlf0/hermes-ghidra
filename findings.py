@@ -33,11 +33,15 @@ KEY_FORMATS = (
 # 이 이름의 속성에 넣은 문자열
 KEY_NAME = re.compile(r"(api|app|access|private|public|secret|encrypt(ion)?|decrypt(ion)?|crypto|cipher|aes|des|rsa|"
                       r"hmac|sign(ing)?|auth|license|master|client|server|map)[-_ ]?key$|secret|passw(or)?d|passphrase|"
-                      r"(^|[-_])pwd$|token$|credential|^authorization$|(^|[-_])(iv|salt)$|(Iv|IV|Salt)$", re.I)
-HASH_NAME = re.compile(r"hash|integrity|checksum|digest", re.I)     # 이미지 파일의 해시 등
+                      r"(^|[-_])pwd$|token$|credential|^authorization$|(^|[-_])(iv|salt)$|(?-i:[a-z0-9](Iv|IV|Salt)$)", re.I)
+HASH_NAME = re.compile(r"hash|integrity|checksum|digest|sha[-_]?(1|256|384|512)|md5|^uid$", re.I)   # 파일의 해시 등
 HEX_KEY = re.compile(r"([0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{48}|[0-9a-f]{64}|[0-9a-f]{96}|[0-9a-f]{128})", re.I)
 RANDOM = re.compile(r"[A-Za-z0-9+/_-]{24,}={0,2}")
 ALPHABET = re.compile(r"abcdef|ghijkl|mnopqr|012345", re.I)         # Base64 표 같은 글자 목록
+# 번들에 넣은 그림, 글꼴, 압축 파일의 Base64 첫머리
+FILE_DATA = re.compile(r"iVBORw0KGgo|/9j/|R0lGOD|UklGR|d09GM|AAEAAAA|T1RUTw|PHN2Zy|PD94bWw|JVBERi0|AGFzbQ|H4sI")
+MAX_KEY = 4096                                                      # 이보다 긴 값은 키가 아니라 파일로 본다
+ASSET = "__packager_asset"                                          # Metro 가 그림을 등록하는 객체의 속성
 
 ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://[^\s/]\S*", re.I)
 IP = re.compile(r"(\d{1,3}\.){3}\d{1,3}(:\d+)?(/\S*)?")
@@ -53,7 +57,7 @@ ROOT_VALUE = re.compile(
     r"/data/local/tmp|/proc/self/(maps|status)", re.I)
 ROOT_NAME = re.compile(
     r"jail_?-?(br(o|ea)k|monkey)|(^|is|[-_])_?rooted|root_?-?(check|detect|beer|access|status)|magisk|superuser|cydia|"
-    r"frida(?!y)|(?<![a-z])xposed|(is|detect|check)_?(emulator|simulator|hook|debugge[rd]|tamper)|hook_?-?detect|trust_?fall|"
+    r"(?<![fl])frida(?!y)|(?<![a-z])xposed|(is|detect|check)_?(emulator|simulator|hook|debugge[rd]|tamper)|hook_?-?detect|trust_?fall|"
     r"free_?rasp|can_?mock_?location", re.I)
 PIN_VALUE = re.compile(r"^sha(1|256)/[A-Za-z0-9+/]{27,43}=?$|-----BEGIN CERTIFICATE|^[\w./-]+\.(cer|crt|der|p12|pfx)$")
 PIN_NAME = re.compile(r"(ssl|certs?|certificates?|pk|public_?key|key|tls)_?-?pin(s|ned|ner|ning)?(?![a-z])|"
@@ -68,15 +72,30 @@ def _is_random(text):
     """낱말로 된 이름은 같은 종류의 글자가 이어지고, 무작위 값은 대문자·소문자·숫자가 계속 바뀐다."""
     if HEX_KEY.fullmatch(text):
         return len(set(text.lower())) >= 8
-    if not RANDOM.fullmatch(text) or ALPHABET.search(text) or _entropy(text) < 4:
+    if len(text) > MAX_KEY or not RANDOM.fullmatch(text) or FILE_DATA.match(text) or ALPHABET.search(text) \
+            or _entropy(text) < 4:
         return False
     kinds = ["0" if c.isdigit() else "A" if c.isupper() else "a" if c.islower() else "-" for c in text.rstrip("=")]
     if not {"0", "A", "a"} <= set(kinds):
+        return False
+    if sum(map(len, re.findall(r"[A-Z]?[a-z]{3,}", text))) >= 0.6 * len(text):      # 대부분이 낱말이다
         return False
     words = re.split(r"[-_/]", text)
     if len(words) > 2 and sum(bool(re.fullmatch(r"[A-Za-z]?[a-z]*|\d+", w)) for w in words) * 2 > len(words):
         return False
     return sum(a != b for a, b in zip(kinds, kinds[1:])) >= 0.4 * (len(kinds) - 1)
+
+
+def _is_label(text, name):
+    """키 이름이 붙었지만 화면 문구, 설정 이름, 자리 표시로 보이는 값인가. 숫자가 있으면 키일 수 있어 남긴다."""
+    if any(c.isdigit() for c in text):
+        return False
+    if "." in name or any(ord(c) > 126 for c in text):      # 'login.password': '비밀번호' 같은 번역 표
+        return True
+    if text.startswith("<") or len(set(text)) == 1:         # <eos>, ******
+        return True
+    value, key = (re.sub(r"[^a-z0-9]", "", s.lower()) for s in (text, name))
+    return value in key or key in value and ("." in text or "/" in text)     # API_KEY: 'api-key'
 
 
 def match_value(text, name, app):
@@ -96,7 +115,7 @@ def match_value(text, name, app):
         return None if text.startswith(NAMESPACE) else (URL, name or "")
     if IP.fullmatch(text) and all(int(n) < 256 for n in re.split(r"[.:/]", text)[:4]):
         return URL, name or ""
-    if name and KEY_NAME.search(name) and " " not in text and text.lower() != name.lower():
+    if name and KEY_NAME.search(name) and " " not in text and not _is_label(text, name):
         if len(text) >= 8 and any(c.isdigit() for c in text) or (app and len(text) >= 4):
             return SECRET, "속성 " + name
     if API_PATH.fullmatch(text) and "//" not in text:
@@ -115,12 +134,20 @@ def match_name(name):
     return None
 
 
+def match_key(text):
+    """속성 이름으로 쓴 문자열 하나를 (분류, 단서) 로. {'https://...': 설정} 처럼 주소가 이름일 수 있다."""
+    if ADDRESS.fullmatch(text) and not text.startswith(NAMESPACE):
+        return URL, ""
+    return match_name(text)
+
+
 def _used_strings(hf, code):
     """함수 하나가 쓰는 문자열. (문자열 번호, 그것을 담는 속성 이름 또는 None, 이름으로만 쓰는지)"""
     def text(i):
         return hf.strings[i] if i < len(hf.strings) else ""
 
     held = {}                       # 레지스터 -> 방금 넣은 문자열 상수
+    items = None                    # 배열에 든 문자열의 속성 이름. 그림을 등록하는 함수에서는 파일 해시다
     for ins in code:
         ids = [v for _, v, meaning in ins.operands if meaning == "string_id"]
         regs = [v for t, v, _ in ins.operands if t.startswith("Reg")]
@@ -130,8 +157,10 @@ def _used_strings(hf, code):
             for key, (kind, v) in pairs:
                 if key and key[0] == "s":
                     yield key[1], None, True
+                    if text(key[1]) == ASSET:
+                        items = "hash"
                 if kind == "s":
-                    yield v, text(key[1]) if key and key[0] == "s" else None, False
+                    yield v, text(key[1]) if key and key[0] == "s" else items, False
         if ins.name.startswith("LoadConstString") and ids and regs:
             held[regs[0]] = ids[0]
             yield ids[0], None, False
@@ -185,7 +214,7 @@ def collect(hf, funcs, codes, xrefs, kinds):
             seen.add(use)
             i, name, only_name = use
             text = hf.strings[i] if i < len(hf.strings) else ""
-            hit = match_name(text) if only_name else match_value(text, name, app)
+            hit = match_key(text) if only_name else match_value(text, name, app)
             if hit:
                 add(hit, text, fid)
 

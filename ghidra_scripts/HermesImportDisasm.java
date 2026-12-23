@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 
 public class HermesImportDisasm extends GhidraScript {
+    private static final int MAX_SHARED = 20;     // 함수 주석에 적는 "같은 코드" 줄 수
 
     @Override
     public void run() throws Exception {
@@ -130,7 +131,7 @@ public class HermesImportDisasm extends GhidraScript {
 
         // 2) 함수·라벨·주석·북마크
         int n = 0, same = 0;
-        Map<Long, Long> ownerByOffset = new HashMap<>();
+        Map<Long, List<String>> sharedBy = new HashMap<>();   // 주소 -> 같은 코드를 쓰는 나머지 함수
         for (JsonElement e : funcs) {
             monitor.checkCancelled();
             JsonObject f = e.getAsJsonObject();
@@ -140,12 +141,11 @@ public class HermesImportDisasm extends GhidraScript {
             String nm = name(f);
             Address a = base.add(off);
             String label = "F" + id + "_" + sanitize(nm);
-            Long owner = ownerByOffset.putIfAbsent(off, id);
-            if (owner != null) {
+            List<String> shared = sharedBy.putIfAbsent(off, new ArrayList<>());
+            if (shared != null) {
                 // Hermes 는 내용이 같은 함수의 바이트코드를 하나로 합친다. 첫 함수 이름을 유지하고 나머지는 덧붙인다.
                 createLabel(a, label, false, SourceType.USER_DEFINED);
-                String old = getPlateComment(a);
-                setPlateComment(a, (old == null ? "" : old + "\n") + "same code: #" + id + " " + nm);
+                shared.add("same code: #" + id + " " + nm);
                 same++;
                 continue;
             }
@@ -202,6 +202,17 @@ public class HermesImportDisasm extends GhidraScript {
                 nm + " (" + f.get("size").getAsLong() + "B)");
             n++;
         }
+        // 주석을 고칠 때마다 Ghidra 가 앞뒤 내용을 줄 단위로 견주므로, 천 개 넘게 합쳐진 함수에서 느려지지 않게 한 번에 쓴다
+        for (Map.Entry<Long, List<String>> e : sharedBy.entrySet()) {
+            monitor.checkCancelled();
+            List<String> lines = e.getValue();
+            if (lines.isEmpty()) continue;
+            Address a = base.add(e.getKey());
+            String old = getPlateComment(a);
+            String more = lines.size() > MAX_SHARED ? "\nsame code: ... 외 " + (lines.size() - MAX_SHARED) + "개 (라벨에 있음)" : "";
+            setPlateComment(a, (old == null ? "" : old + "\n")
+                + String.join("\n", lines.subList(0, Math.min(MAX_SHARED, lines.size()))).replace("*/", "* /") + more);
+        }
         println("[+] 함수 인덱싱=" + n + (same > 0 ? " (같은 코드를 공유하는 함수 " + same + "개는 라벨로 추가)" : ""));
 
         // 3) 문자열 데이터 정의
@@ -216,8 +227,8 @@ public class HermesImportDisasm extends GhidraScript {
         if (root.has("strings_table")) {
             // 긴 문자열부터 정의: Hermes 는 문자열 저장소에서 겹치는 부분 문자열을 공유하므로,
             // 짧은 문자열이 긴 문자열 안에 들어가 있으면 그 안쪽 주소를 가리키는 참조만 만든다.
-            java.util.List<Map.Entry<String, JsonElement>> entries =
-                new java.util.ArrayList<>(root.getAsJsonObject("strings_table").entrySet());
+            List<Map.Entry<String, JsonElement>> entries =
+                new ArrayList<>(root.getAsJsonObject("strings_table").entrySet());
             entries.sort((x, y) -> Integer.compare(y.getValue().getAsJsonArray().get(1).getAsInt(),
                                                    x.getValue().getAsJsonArray().get(1).getAsInt()));
             int shared = 0;

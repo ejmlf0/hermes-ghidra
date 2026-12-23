@@ -196,6 +196,10 @@ final class Facts {
             case NUMBER:
                 now = Set.of(Tup.of("n", v.length > 1 ? v[1] : 0L));
                 break;
+            case DOUBLE:                            // 모듈 id 를 32비트보다 큰 수로 붙이는 번들이 있다
+                double number = Double.longBitsToDouble(v[1]);
+                if (number == Math.rint(number) && Math.abs(number) < 1L << 53) now = Set.of(Tup.of("n", (long) number));
+                break;
             case GLOBAL:
                 now = Set.of(Tup.of("G"));
                 break;

@@ -31,6 +31,8 @@ final class Flow {
     private static final int MODULE_PARAM_COUNT = 8;        // this 와 위 인자 7개
     private static final Set<String> NATIVE_TABLES = Set.of("NativeModules", "nativeModuleProxy");
     private static final Set<String> HOLDERS = Set.of("f", "o", "X", "module");     // 속성을 저장할 수 있는 대상
+    /** 값 하나가 가질 수 있는 대상 수. 넘는 것은 버린다 (큰 라이브러리의 공용 함수에서 몇백 개씩 모인다) */
+    private static final int MAX_TARGETS = 100;
     private static final int MAX_NAME_DEPTH = 6;            // 호출 이름을 만들 때 거슬러 올라가는 단계
     private static final int MAX_NAME_LEN = 120;
     private static final Tup P1 = Tup.of("P", 1);
@@ -56,14 +58,16 @@ final class Flow {
             Facts f = facts.get(fid);
             for (long off : new TreeSet<>(f.results.keySet())) {
                 Facts.Result r = f.results.get(off);
-                if (r.args().size() < 4 || !calls(r.callee(), "__d")) continue;
-                List<Long> factory = pick(r.args().get(1), "f"), number = pick(r.args().get(2), "n"),
-                    deps = pick(r.args().get(3), "a");
-                if (factory.size() != 1 || number.size() != 1 || deps.size() != 1) continue;
+                if (r.args().size() < 3 || !calls(r.callee(), "__d")) continue;
+                List<Long> factory = pick(r.args().get(1), "f"), number = pick(r.args().get(2), "n");
+                // 가져오는 모듈이 없으면 최근 Metro 는 deps 를 아예 넘기지 않는다
+                boolean hasDeps = r.args().size() > 3;
+                List<Long> deps = hasDeps ? pick(r.args().get(3), "a") : List.of();
+                if (factory.size() != 1 || number.size() != 1 || hasDeps && deps.size() != 1) continue;
                 Func fn = functions.get(factory.get(0));
                 if (fn == null || fn.paramCount != MODULE_PARAM_COUNT) continue;
                 List<Long> items = new ArrayList<>();
-                for (Lit x : f.arrays.getOrDefault(deps.get(0), List.of())) items.add(integer(x));
+                if (hasDeps) for (Lit x : f.arrays.getOrDefault(deps.get(0), List.of())) items.add(integer(x));
                 modules.putIfAbsent(number.get(0), new Module(factory.get(0), items));
             }
         }
@@ -153,7 +157,8 @@ final class Flow {
 
     // ---- 전파 ----
     private void add(Tup node, Tup target) {
-        if (targets.computeIfAbsent(node, k -> new LinkedHashSet<>()).add(target)) queue.add(new Tup[] {node, target});
+        Set<Tup> now = targets.computeIfAbsent(node, k -> new LinkedHashSet<>());
+        if (now.size() < MAX_TARGETS && now.add(target)) queue.add(new Tup[] {node, target});
     }
 
     /** src 의 대상을 모두 dst 로 보낸다. */
@@ -483,7 +488,12 @@ final class Flow {
         String kind = v.kind();
         Set<Tup> stored = new HashSet<>();          // 환경 슬롯에 저장되는 (저장한 함수 id, 값)
         if (kind.equals("l")) {
-            for (Tup site : res.env(fid, v.tup(1))) stored.addAll(res.slots.getOrDefault(Tup.of(site, v.at(2)), Set.of()));
+            Collection<Tup> sites = res.env(fid, v.tup(1));
+            if (sites.size() == 1) {                // 수천 개인 슬롯이 있어 복사하지 않는다
+                stored = res.slots.getOrDefault(Tup.of(sites.iterator().next(), v.at(2)), Set.of());
+            } else {
+                for (Tup site : sites) stored.addAll(res.slots.getOrDefault(Tup.of(site, v.at(2)), Set.of()));
+            }
         }
         if (kind.equals("g") || kind.equals("l") || kind.equals("r")) {     // 무엇인지 알면 꺼낸 과정 대신 그 이름을 쓴다
             List<Tup> known = new ArrayList<>(of(fid, v));

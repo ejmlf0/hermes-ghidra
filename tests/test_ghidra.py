@@ -82,6 +82,16 @@ class Decompile(unittest.TestCase):
                     self.assertIsNotNone(fns, log[-3000:])
                     yield log, fns
 
+    def test_shared_code_comment(self):
+        """바이트코드를 공유하는 함수 25개 가운데 20개만 주석에 적고 나머지는 수로 적는다."""
+        for _ in self.each("probe_ids"):
+            pass
+        for path in sorted(glob.glob(os.path.join(self.tmp.name, "probe_ids_v*.c"))):
+            with self.subTest(file=os.path.basename(path)), open(path, encoding="utf-8") as fp:
+                text = fp.read()
+                self.assertEqual(len(re.findall(r"same code: #\d+", text)), 20)
+                self.assertEqual(text.count("same code: ... 외 4개"), 1)
+
     def test_wrong_language_stops(self):
         """다른 버전의 Language 로 임포트하면 멈추고, 뒤의 스크립트가 엉뚱한 결과를 저장하지 않는다."""
         path = os.path.join(HERE, "fixtures", "probe_env_v98.hbc")

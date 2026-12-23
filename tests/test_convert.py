@@ -232,6 +232,19 @@ class Xref(unittest.TestCase):
                 want.append(["to_sign"])
             self.assertEqual(list(got.values()), want)
 
+    def test_modules_of_recent_metro(self):
+        """deps 를 넘기지 않은 모듈과 id 가 32비트보다 큰 모듈도 찾고, 그 모듈의 함수로 잇는다."""
+        for meta, _ in self.each("probe_ids_v*.hbc"):
+            fns = {f["id"]: f for f in meta["functions"]}
+            self.assertEqual([(m, deps) for m, _, deps, _ in meta["modules"]],
+                             [(0, [1, 28639621172, 3]), (1, []), (3, []), (28639621172, [1])])
+            for caller in (next(fns[fid] for m, fid, _, _ in meta["modules"] if m == 0),
+                           next(f for f in fns.values() if f["label"] == "big")):
+                called = [fns[t]["label"] for a, kind, t, _ in sorted(meta["refs"])
+                          if kind == "c" and caller["offset"] <= a < caller["offset"] + caller["size"]]
+                self.assertIn("module_1", called)
+                self.assertIn("to_start", called)
+
     def test_labels_replace_minified_names(self):
         for meta, _ in self.each("probe_metro_v*.hbc"):
             labels = {(f["name"], f["label"]) for f in meta["functions"]}
@@ -314,12 +327,23 @@ class Xref(unittest.TestCase):
                     ("라이브러리 (react-native)", "URL", "https://library.example/", "32")])
                 self.assertRegex(rows[0][4], r"^F\d+_module_21$")
 
+    def test_findings_skip_labels_and_assets(self):
+        """번역문, 언어 코드, 자리 표시, 그림 파일의 해시는 키 목록에 넣지 않고, 이름으로 쓴 주소는 넣는다."""
+        for p in sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_ids_v*.hbc"))):
+            with self.subTest(file=os.path.basename(p)), tempfile.TemporaryDirectory() as d:
+                self.assertEqual(convert(p, d).returncode, 0)
+                with open(os.path.join(d, "findings.tsv"), encoding="utf-8-sig") as fp:
+                    rows = [line.rstrip("\n").split("\t") for line in fp][1:]
+                self.assertEqual([(r[1], r[2], r[5]) for r in rows], [
+                    ("키·비밀값", "demo-key-1", "3"), ("URL", "https://pinned.example/api", "3")])
+
     def test_finding_values(self):
         fake = "Zk93LmQ2cTdYcFJ0" + "VjFuOEtzQWg0QndF"        # 비밀값 검사 도구가 진짜로 오해하지 않게 나눠 적는다
         want = {
             findings.SECRET: [("AIza" + "B" * 35, None), ("-----BEGIN RSA " + "PRIVATE KEY-----", None), (fake, None),
                               ("00112233445566778899" + "aabbccddeeff", None), ("abcdef98" + "76543210", "iv"),
-                              ("demo-secret", "clientSecret"), ("demo-key", "X-Api-Key"), ("demo", "password")],
+                              ("demo-secret", "clientSecret"), ("demo-key", "X-Api-Key"), ("demo", "password"),
+                              ("abcdef98" + "76543210", "aesIv"), ("pepper", "userSalt")],
             findings.URL: [("https://api.example.com/v2", "baseUrl"), ("wss://push.example/s", None),
                            ("myapp://pay", None), ("10.20.30.40:8080", None)],
             findings.PATH: [("/auth/login", None), ("/accounts/{id}/balance?detail=1", None)],
@@ -337,7 +361,12 @@ class Xref(unittest.TestCase):
                 ("some words here", "secret"), ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", None),
                 ("An_index_signature_parameter_cannot_have_an_initializer_1020", "key"),
                 ("createNativeStackNavigatorWithOptions2", None), ("0" * 32, None),
-                ("00112233445566778899" + "aabbccddeeff", "hash"), ("text/html", None), ("/ > /", None)]:
+                ("00112233445566778899" + "aabbccddeeff", "hash"), ("text/html", None), ("/ > /", None),
+                ("ArrowOutOfBoxModified_Stroke2_Corner2_Rounded", "glyph"), ("Livonian", "liv"), ("asphalt", "basalt"),
+                ("비밀번호", "apiKey"), ("Mot-de-passe", "login.password"), ("******", "password"), ("<eos>", "eosToken"),
+                ("com.example.server.createAppPassword", "ComExampleServerCreateAppPassword"),
+                ("device-token", "DEVICE_TOKEN"), ("giuffrida", None), ("d09GMgABAAAAACxUAA4A" + fake, None),
+                ("iVBORw0KGgo" + fake, None), ("00112233445566778899" + "aabbccddeeff", "sha256")]:
             with self.subTest(text=text):
                 self.assertIsNone(findings.match_value(text, name, True))
         # 라이브러리에 흔한 password: 'username' 같은 값은 뺀다

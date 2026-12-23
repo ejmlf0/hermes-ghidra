@@ -38,7 +38,7 @@ final class Op {
 
     /** 레지스터 값 추적(Xref)에서 하는 일 */
     enum Act {
-        NONE, MOV, CLOSURE, STRING, NUMBER, GLOBAL, PARAM, PROP_LOAD, INDEX_LOAD, NEW_OBJECT, NEW_ARRAY, CALL,
+        NONE, MOV, CLOSURE, STRING, NUMBER, DOUBLE, GLOBAL, PARAM, PROP_LOAD, INDEX_LOAD, NEW_OBJECT, NEW_ARRAY, CALL,
         ENV_LOAD, NEW_ENV, ENV_OUTER, ENV_PARENT, ENV_OF_CLOSURE, ENV_STORE, PROP_STORE, SLOT_STORE, VAL_STORE,
         GETTER_STORE, RET
     }
@@ -89,6 +89,7 @@ final class Op {
         if (closure) return Act.CLOSURE;
         if (starts("LoadConstString")) return Act.STRING;
         if (is("LoadConstUInt8", "LoadConstInt", "LoadConstZero")) return Act.NUMBER;
+        if (is("LoadConstDouble")) return Act.DOUBLE;
         if (is("GetGlobalObject")) return Act.GLOBAL;
         if (is("LoadParam", "LoadParamLong")) return Act.PARAM;
         if (starts("GetById", "TryGetById")) return Act.PROP_LOAD;

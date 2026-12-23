@@ -31,4 +31,6 @@ GitHub Actions(`.github/workflows/test.yml`)에서도 Ghidra 11.3.2와 12.1.4로
 | v94 | `react-native` 0.72 (`sdks/hermesc`) |
 | v96, v98, v99 | `hermes-compiler` 0.17.0, 250829098.0.19, 260318099.0.9 |
 
+`probe_ids`는 최근 Metro의 모듈 등록 모양을 보는 것이라 v96, v98, v99만 있습니다.
+
 v59 컴파일러는 제너레이터를 지원하지 않아 `probe_gen`이 없습니다. 클래스 명령은 v98부터 있어 `probe_class`는 v98, v99만 있습니다.
