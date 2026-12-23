@@ -178,7 +178,7 @@ def _rank(text):
     return 2 if len(text) >= 12 and any(c.isdigit() or c in "-_" for c in text) else 3
 
 
-def _cell(text):
+def cell(text):
     """표 한 칸. 줄과 칸을 깨는 문자를 바꾸고, 엑셀이 수식으로 읽지 않게 한다."""
     text = "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in text)
     return "'" + text if text[:1] in ("=", "+", "-", "@") else text
@@ -188,14 +188,30 @@ def _short(text):
     return "'%s'" % (text if len(text) <= MAX_STRING_LEN else text[:MAX_STRING_LEN] + "...")
 
 
-def write_modules(path, hf, funcs, codes, xrefs):
-    """modules.tsv 를 쓴다. 반환: (앱 후보 모듈 수, 묶음 수)"""
-    by_id = {f["id"]: f for f in funcs}
+def module_functions(by_id, fid):
+    """모듈 함수 fid 와 그 안에서 만든 함수들"""
+    inside, seen = [fid], {fid}
+    for f in inside:
+        for c in by_id[f]["closures"]:
+            if c in by_id and c not in seen:
+                seen.add(c)
+                inside.append(c)
+    return inside
+
+
+def module_kinds(xrefs):
+    """({모듈 id: (구분, 단계)}, 묶음 수)"""
     kinds = classify(xrefs.modules, xrefs.exports, xrefs.helpers, xrefs.reexports, xrefs.entry)
     groups = find_groups(xrefs.modules, xrefs.entry, kinds)
     for g, members in groups.items():
         for m in members:
             kinds[m] = ("%s (%d개)" % (GROUP, len(members)) if m == g else "%s (%d)" % (INNER, g), kinds[m][1])
+    return kinds, len(groups)
+
+
+def write_modules(path, hf, funcs, codes, xrefs, kinds):
+    """modules.tsv 를 쓴다."""
+    by_id = {f["id"]: f for f in funcs}
 
     def section(m):
         """앱 후보, 묶음 대표, 묶음 안쪽, 라이브러리, 기타 순."""
@@ -204,13 +220,8 @@ def write_modules(path, hf, funcs, codes, xrefs):
 
     def rows():
         for m, (fid, deps) in xrefs.modules.items():
-            inside, native, found = [fid], {}, {}
-            seen = {fid}
-            for f in inside:                    # 모듈 함수와 그 안에서 만든 함수들
-                for c in by_id[f]["closures"]:
-                    if c in by_id and c not in seen:
-                        seen.add(c)
-                        inside.append(c)
+            native, found = {}, {}
+            for f in module_functions(by_id, fid):
                 native.update((n, None) for n in xrefs.native.get(f, ()))
                 for ins in codes.get(f, ()):
                     ids = [v for _, v, meaning in ins.operands if meaning == "string_id"]
@@ -233,5 +244,4 @@ def write_modules(path, hf, funcs, codes, xrefs):
     with open(path, "w", encoding="utf-8-sig", newline="\n") as fp:     # BOM 이 있어야 엑셀이 한글을 읽는다
         fp.write("\t".join(HEADER) + "\n")
         for _, row in sorted(rows()):
-            fp.write("\t".join(_cell(c) for c in row) + "\n")
-    return sum(kind == APP for kind, _ in kinds.values()), len(groups)
+            fp.write("\t".join(cell(c) for c in row) + "\n")

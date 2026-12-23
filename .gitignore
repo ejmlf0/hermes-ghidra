@@ -9,6 +9,7 @@ decompiled.c
 hermes_image.bin
 hermes_ghidra.json
 modules.tsv
+findings.tsv
 
 # 생성물
 processor/Hermes/
@@ -31,6 +32,7 @@ __pycache__/
 !examples/output/hermes_ghidra.json
 !examples/output/out.hasm
 !examples/output/decompiled.c
+!examples/output/findings.tsv
 
 # 예외: 회귀 테스트용 더미 번들 (tests/probe*.js 로 만든 것)
 !tests/fixtures/*.hbc

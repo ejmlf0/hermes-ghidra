@@ -127,7 +127,7 @@ python hbcconvertghidra.py index.android.bundle
 | `-o <폴더>` | 출력 폴더 지정 (기본 `<번들>.ghidra`) |
 | `--hermes-dec-js` | (선택) [hermes-dec](https://github.com/P1sec/hermes-dec)가 따로 설치돼 있으면 그 디컴파일 결과 `out.js`도 만듭니다. 없어도 모든 기능이 동작합니다 |
 
-변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`, `flow.py`, `modules.py`). 함수 6,282개짜리 React Native 앱 번들 변환이 7초 정도 걸립니다.
+변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`, `flow.py`, `modules.py`, `findings.py`). 함수 6,282개짜리 React Native 앱 번들 변환이 7초 정도 걸립니다.
 
 산출물:
 
@@ -136,8 +136,25 @@ python hbcconvertghidra.py index.android.bundle
 | `hermes_image.bin` | Ghidra에 임포트할 파일 |
 | `hermes_ghidra.json` | 임포터가 읽는 함수 메타데이터 |
 | `out.hasm` | 전체 디스어셈블. 문자열·함수·리터럴 주석 포함. grep 검색용 |
+| `findings.tsv` | 먼저 볼 문자열과 이름. 키·비밀값, URL, 경로, 루팅·후킹 탐지, 인증서 고정 후보 |
 | `modules.tsv` | React Native 모듈 목록. 엑셀이나 텍스트 편집기로 엽니다 (모듈로 나뉜 번들만) |
 | `HermesImportDisasm.java` | 임포터 스크립트 사본 |
+
+**먼저 볼 것**: `findings.tsv`에는 진단할 때 먼저 확인할 값이 그것을 쓰는 함수와 함께 나옵니다. 예제 앱의 결과입니다(모듈이 없는 번들이라 `구분`과 `모듈`이 비어 있습니다).
+
+```
+구분  분류            값                               단서         함수                                      모듈
+      키·비밀값       DEMO-KEY-0000-NOT-A-REAL-SECRET  속성 apiKey  F0_global
+      URL             https://api.example.com/v2       baseUrl      F0_global
+      경로            /auth/login                                   F9_onSubmit
+      루팅·후킹 탐지  isJailbroken                     이름         F0_global, F3_isJailbroken, F7_main
+      루팅·후킹 탐지  /system/xbin/su                  값의 모양    F3_isJailbroken
+```
+
+- 함수 이름은 Ghidra에 보이는 이름과 같습니다. `G`를 누르고 붙여 넣으면 이동합니다.
+- React Native 앱이면 라이브러리로 알아본 코드의 값은 뒤쪽에 나옵니다.
+- 글자 모양과 이름으로 고른 **후보**입니다. 키가 실제로 유효한지는 확인하지 않습니다.
+- 실행 중에 조합하는 값, 이름도 모양도 특징이 없는 비밀값, 네이티브 코드(`.so`, 프레임워크)에 있는 탐지와 인증서 고정은 나오지 않습니다. 목록이 비어 있어도 없다고 판단하지 말고 아래 검색으로 한 번 더 확인하세요.
 
 **앱 코드부터 보기**: React Native 앱은 모듈 대부분이 라이브러리입니다. `modules.tsv`를 열면 앱 코드로 보이는 모듈(`앱 후보`)이 맨 위에 있고, 줄마다 내보낸 이름, 쓰는 네이티브 모듈, 주요 문자열(URL과 경로 먼저)이 나옵니다.
 

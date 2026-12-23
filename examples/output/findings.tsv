@@ -1,0 +1,9 @@
+﻿구분	분류	값	단서	함수	모듈
+	키·비밀값	DEMO-KEY-0000-NOT-A-REAL-SECRET	속성 apiKey	F0_global	
+	URL	https://api.example.com/v2	baseUrl	F0_global	
+	경로	/auth/login		F9_onSubmit	
+	루팅·후킹 탐지	isJailbroken	이름	F0_global, F3_isJailbroken, F7_main	
+	루팅·후킹 탐지	/Applications/Cydia.app	값의 모양	F3_isJailbroken	
+	루팅·후킹 탐지	/bin/bash	값의 모양	F3_isJailbroken	
+	루팅·후킹 탐지	/usr/sbin/sshd	값의 모양	F3_isJailbroken	
+	루팅·후킹 탐지	/system/xbin/su	값의 모양	F3_isJailbroken	

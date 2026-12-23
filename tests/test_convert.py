@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import hbc  # noqa: E402
+import findings  # noqa: E402
 import modules  # noqa: E402
 from hbc import HBCError, HBCFile  # noqa: E402
 
@@ -298,8 +299,50 @@ class Xref(unittest.TestCase):
 
     def test_module_list_cells(self):
         """번들에서 온 글자가 표를 깨거나 엑셀 수식이 되지 않는다."""
-        self.assertEqual(modules._cell("=HYPERLINK(1)"), "'=HYPERLINK(1)")
-        self.assertEqual(modules._cell("a\tb\nc"), "a\\tb\\nc")
+        self.assertEqual(modules.cell("=HYPERLINK(1)"), "'=HYPERLINK(1)")
+        self.assertEqual(modules.cell("a\tb\nc"), "a\\tb\\nc")
+
+    def test_findings_file(self):
+        """찾은 값에 그것을 쓰는 함수와 모듈이 붙고, 라이브러리의 것은 뒤로 간다."""
+        for p in sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_metro_v*.hbc"))):
+            with self.subTest(file=os.path.basename(p)), tempfile.TemporaryDirectory() as d:
+                self.assertEqual(convert(p, d).returncode, 0)
+                with open(os.path.join(d, "findings.tsv"), encoding="utf-8-sig") as fp:
+                    rows = [line.rstrip("\n").split("\t") for line in fp][1:]
+                self.assertEqual([(r[0], r[1], r[2], r[5]) for r in rows], [
+                    ("앱 후보", "루팅·후킹 탐지", "/sbin/su", "21"),
+                    ("라이브러리 (react-native)", "URL", "https://library.example/", "32")])
+                self.assertRegex(rows[0][4], r"^F\d+_module_21$")
+
+    def test_finding_values(self):
+        fake = "Zk93LmQ2cTdYcFJ0" + "VjFuOEtzQWg0QndF"        # 비밀값 검사 도구가 진짜로 오해하지 않게 나눠 적는다
+        want = {
+            findings.SECRET: [("AIza" + "B" * 35, None), ("-----BEGIN RSA " + "PRIVATE KEY-----", None), (fake, None),
+                              ("00112233445566778899" + "aabbccddeeff", None), ("abcdef98" + "76543210", "iv"),
+                              ("demo-secret", "clientSecret"), ("demo-key", "X-Api-Key"), ("demo", "password")],
+            findings.URL: [("https://api.example.com/v2", "baseUrl"), ("wss://push.example/s", None),
+                           ("myapp://pay", None), ("10.20.30.40:8080", None)],
+            findings.PATH: [("/auth/login", None), ("/accounts/{id}/balance?detail=1", None)],
+            findings.ROOT: [("/sbin/su", None), ("/Applications/Cydia.app", None), ("isJailBroken", None),
+                            ("com.topjohnwu.magisk", None), ("frida-server", None), ("isRooted", None)],
+            findings.PIN: [("sha256/" + "A" * 43 + "=", None), ("sslPinning", None), ("certificatePinner", None)],
+        }
+        for category, values in want.items():
+            for text, name in values:
+                with self.subTest(text=text):
+                    self.assertEqual((findings.match_value(text, name, True) or (None,))[0], category)
+        for text, name in [
+                ("http://www.w3.org/2000/svg", None), ("https://", None), ("1.2.3", None), ("999.1.1.1", None),
+                ("Friday", None), ("exposedVariable", None), ("spinning", None), ("keyspinner", None), ("password", "password"),
+                ("some words here", "secret"), ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", None),
+                ("An_index_signature_parameter_cannot_have_an_initializer_1020", "key"),
+                ("createNativeStackNavigatorWithOptions2", None), ("0" * 32, None),
+                ("00112233445566778899" + "aabbccddeeff", "hash"), ("text/html", None), ("/ > /", None)]:
+            with self.subTest(text=text):
+                self.assertIsNone(findings.match_value(text, name, True))
+        # 라이브러리에 흔한 password: 'username' 같은 값은 뺀다
+        self.assertIsNone(findings.match_value("username", "password", False))
+        self.assertIsNotNone(findings.match_value("s3cret-demo", "password", False))
 
     def test_literal_with_parent(self):
         """{__proto__: null, ...} 의 리터럴은 부모 레지스터가 앞에 있어 오퍼랜드 위치가 다르다 (v98 부터)."""

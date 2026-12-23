@@ -41,6 +41,7 @@ python hbcconvertghidra.py demo_app.hbc
 [hbc2ghidra] 디스어셈블 중...
 [hbc2ghidra] 함수 12개, 명령 244개
 [hbc2ghidra] 상호참조: 문자열 95, 클로저 11, 호출 9
+[hbc2ghidra] 먼저 볼 것: 키·비밀값 1, URL 1, 경로 1, 루팅·후킹 탐지 5, 인증서 고정 0 (라이브러리 0줄 제외, findings.tsv)
 [hbc2ghidra] 완료 -> demo_app.hbc.ghidra
 ```
 
@@ -48,6 +49,7 @@ python hbcconvertghidra.py demo_app.hbc
 
 - [`hermes_ghidra.json`](../examples/output/hermes_ghidra.json): 함수 메타데이터
 - [`out.hasm`](../examples/output/out.hasm): 디스어셈블 (문자열·함수·리터럴 주석 포함)
+- [`findings.tsv`](../examples/output/findings.tsv): 먼저 볼 것 (키 후보, URL, 경로, 탈옥 탐지와 쓰는 함수)
 - [`decompiled.c`](../examples/output/decompiled.c): Ghidra 디컴파일러 결과 (7장의 `HermesExportDecomp.java`로 저장)
 
 `hermes_ghidra.json`의 함수 하나는 이렇게 생겼습니다.

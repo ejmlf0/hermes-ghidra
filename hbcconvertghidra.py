@@ -11,11 +11,12 @@ hbcconvertghidra.py - Hermes(HBC) 번들을 Ghidra 분석용 패키지로 한 �
     hermes_ghidra.json        함수 메타(id/이름/offset/크기/호출 수/클로저/문자열/리터럴),
                               문자열 테이블 위치, 상호참조(문자열·클로저·호출) 목록
     out.hasm                  디스어셈블 텍스트 (grep 용)
+    findings.tsv              먼저 볼 것: 키·비밀값, URL, 경로, 루팅·후킹 탐지, 인증서 고정 후보와 쓰는 함수
     modules.tsv               React Native 모듈 목록. 앱 코드로 보이는 모듈이 먼저 나온다 (모듈이 있는 번들만)
     HermesImportDisasm.java   Ghidra 임포터 스크립트 (ghidra_scripts/ 에서 복사)
     out.js                    (선택) --hermes-dec-js 를 주고 hermes-dec 가 설치돼 있으면 그 디컴파일 결과
 
-외부 의존성 없음 (파이썬 표준 라이브러리 + 같은 폴더의 hbc.py, xref.py, flow.py, modules.py).
+외부 의존성 없음 (파이썬 표준 라이브러리 + 같은 폴더의 hbc.py, xref.py, flow.py, modules.py, findings.py).
 """
 import argparse
 import json
@@ -27,7 +28,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hbc import END_OPS, HBCFile, HBCError, SWITCH_OPS  # noqa: E402
-from modules import write_modules  # noqa: E402
+from findings import write_findings  # noqa: E402
+from modules import APP, module_kinds, write_modules  # noqa: E402
 from xref import CLOSURE_OPS, build_refs  # noqa: E402
 
 MAGIC = bytes.fromhex("c61fbc03c103191f")
@@ -224,11 +226,16 @@ def main():
         kinds[r[1]] = kinds.get(r[1], 0) + 1
     log("상호참조: 문자열 %d, 클로저 %d, 호출 %d" % (kinds.get("s", 0), kinds.get("f", 0), kinds.get("c", 0)))
     listing = os.path.join(out, "modules.tsv")
+    kinds, groups = module_kinds(xrefs)
     if modules:
+        write_modules(listing, hf, funcs, codes, xrefs, kinds)
         log("React Native 모듈: %d개 (앱 후보 %d개, 묶음 %d개, modules.tsv)" % (
-            (len(modules),) + write_modules(listing, hf, funcs, codes, xrefs)))
+            len(modules), sum(kind == APP for kind, _ in kinds.values()), groups))
     elif os.path.isfile(listing):               # 같은 폴더에 다시 변환할 때 예전 목록을 남기지 않는다
         os.remove(listing)
+    total, own = write_findings(os.path.join(out, "findings.tsv"), hf, funcs, codes, xrefs, kinds)
+    log("먼저 볼 것: %s (라이브러리 %d줄 제외, findings.tsv)" % (
+        ", ".join("%s %d" % x for x in own.items()), total - sum(own.values())))
 
     shutil.copyfile(bundle, os.path.join(out, "hermes_image.bin"))
     meta = {"source": os.path.basename(bundle), "hbc_version": ver,

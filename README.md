@@ -16,6 +16,7 @@ React Native **Hermes 바이트코드(HBC)** 를 Ghidra에서 분석하기 위�
 - **변환기**: 번들을 직접 파싱해(자체 디스어셈블러 `hbc.py`) Ghidra용 이미지·함수 메타데이터·디스어셈블 목록을 만듭니다. 외부 의존성이 없습니다.
 - **Ghidra 임포터 스크립트**: 함수를 만들고 이름, 크기·호출 수, 클로저 관계, 문자열, 객체·배열 리터럴 주석과 북마크를 붙입니다.
 - **디컴파일 내보내기**: 전 함수의 의사 코드를 파일 하나로 저장합니다.
+- **먼저 볼 것 목록**: 하드코딩된 키 후보, 서버 주소, API 경로, 루팅·후킹 탐지, 인증서 고정 후보를 그것을 쓰는 함수, 모듈과 함께 `findings.tsv` 한 파일로 모읍니다.
 - **상호참조**: 문자열 데이터를 정의하고 문자열·클로저·호출 참조를 만들어, Ghidra의 XREF, References To, Function Call Trees, Function Call Graph가 그대로 동작합니다. 바깥 함수의 변수에 담긴 함수를 부르는 호출도 대상까지 이어집니다.
 
 ## 문서
@@ -46,6 +47,7 @@ cd processor && python gen_hermes_sleigh.py -v 96 --ghidra <GHIDRA_HOME> && cd .
 python hbcconvertghidra.py index.android.bundle
 #    -> index.android.bundle.ghidra/ 에 hermes_image.bin(임포트할 파일),
 #       hermes_ghidra.json(임포터 입력), out.hasm(전체 디스어셈블)이 생깁니다.
+#       findings.tsv 에는 키·비밀값, URL, 루팅 탐지, 인증서 고정 후보가 쓰는 함수와 함께 나옵니다.
 #       React Native 앱이면 modules.tsv(모듈 목록)도 생깁니다. 앱 코드로 보이는 모듈이 맨 위에 있습니다
 
 # 4. Ghidra
@@ -118,6 +120,7 @@ hbcconvertghidra.py                     번들 -> Ghidra 패키지 변환기
 xref.py                                 상호참조 분석 (레지스터·클로저 변수 추적)
 flow.py                                 객체 속성과 React Native 모듈을 지나는 함수 추적 (xref.py 가 사용)
 modules.py                              React Native 모듈 목록(modules.tsv) 작성
+findings.py                             키·URL·루팅 탐지·인증서 고정 후보 목록(findings.tsv) 작성
 hbc.py                                  HBC 파서·디스어셈블러 (단독 실행 시 버전 확인)
 ghidra_scripts/HermesImportDisasm.java  Ghidra 임포터 (디스어셈블 + 함수/주석/북마크/상호참조)
 ghidra_scripts/HermesExportDecomp.java  전 함수 디컴파일 결과를 파일로 저장
@@ -242,5 +245,5 @@ Hermes 분석 도구는 이미 여럿 있습니다. 이 저장소는 그중 "Ghi
 
 ## 주의
 
-허가받은 보안 진단과 연구 목적으로만 사용하세요. 분석 대상의 번들과 산출물(`*.ghidra/`, `out.hasm`, `decompiled.c`, `out.js`)은 저장소에 올리지 마세요.
+허가받은 보안 진단과 연구 목적으로만 사용하세요. 분석 대상의 번들과 산출물(`*.ghidra/`, `findings.tsv`, `out.hasm`, `decompiled.c`, `out.js`)은 저장소에 올리지 마세요.
 이 패턴들은 [`.gitignore`](.gitignore)에 이미 들어 있어 이 저장소를 복제해 작업하면 기본으로 커밋에서 빠집니다(데모 산출물인 `examples/output/`만 예외). 포크나 다른 저장소로 옮길 때는 그쪽 `.gitignore`도 확인하세요.

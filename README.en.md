@@ -48,6 +48,7 @@ cd processor && python gen_hermes_sleigh.py -v 96 --ghidra <GHIDRA_HOME> && cd .
 python hbcconvertghidra.py index.android.bundle
 #    -> index.android.bundle.ghidra/ contains hermes_image.bin (file to import),
 #       hermes_ghidra.json (importer input) and out.hasm (full disassembly).
+#       findings.tsv lists likely keys, URLs, root detection and certificate pinning with the functions using them.
 #       For React Native apps, modules.tsv lists the modules, likely app code first
 
 # 4. Ghidra
@@ -118,6 +119,7 @@ hbcconvertghidra.py                     bundle -> Ghidra package converter
 xref.py                                 cross-reference analysis (tracks registers and closure variables)
 flow.py                                 follows functions through object properties and React Native modules (used by xref.py)
 modules.py                              writes the React Native module list (modules.tsv)
+findings.py                             writes likely keys, URLs, root detection and pinning (findings.tsv)
 hbc.py                                  HBC parser/disassembler (run alone to check a bundle's version)
 ghidra_scripts/HermesImportDisasm.java  Ghidra importer (disassembly + functions/comments/bookmarks/xrefs)
 ghidra_scripts/HermesExportDecomp.java  saves decompiler output for all functions to a file
@@ -242,5 +244,5 @@ Several Hermes analysis tools already exist. This one targets "in Ghidra, across
 
 ## Notice
 
-Use only for authorized security assessments and research. Do not commit target bundles or outputs (`*.ghidra/`, `out.hasm`, `decompiled.c`, `out.js`) to a repository.
+Use only for authorized security assessments and research. Do not commit target bundles or outputs (`*.ghidra/`, `findings.tsv`, `out.hasm`, `decompiled.c`, `out.js`) to a repository.
 These patterns are already in [`.gitignore`](.gitignore), so they are excluded by default when you work in a clone of this repository (only the demo outputs in `examples/output/` are exempt). Check the `.gitignore` of any fork or other repository you move them to.
