@@ -78,9 +78,10 @@ Options에서 Length를 파일 크기 전체로 하고 다시 임포트하세요
 Project 창의 Script Manager에서 실행한 경우입니다. 파일을 **CodeBrowser**로 연 다음
 CodeBrowser의 Window → Script Manager에서 실행하세요.
 
-### `프로그램 언어와 번들 버전이 다릅니다` 경고
+### `프로그램 언어(...)와 번들 버전(...)이 다릅니다`
 예를 들어 v96 번들을 v95 언어로 임포트한 경우입니다. 버전마다 opcode 번호가 달라
-명령어가 엉뚱하게 해석되므로 맞는 버전으로 다시 임포트하세요.
+명령어가 엉뚱하게 해석되므로 맞는 버전으로 다시 임포트하세요. GUI에서는 진행할지 묻고, headless에서는 멈춥니다.
+그래도 진행하려면 headless에서 json 경로 뒤에 `force`를 붙이세요.
 
 ### Script Manager에 `HermesImportDisasm`이 안 보임
 Script Manager 툴바의 Manage Script Directories 아이콘 → (Ghidra 11) Bundle Manager의 초록 `+`로
@@ -116,6 +117,7 @@ Ghidra 12는 `./ghidra_proj` 같은 프로젝트 경로를 거부합니다. `"$P
 ### 디컴파일 중 `Decompiler process died` / 시간 초과
 매우 큰 함수(수십 KB 이상)에서 생길 수 있습니다. Edit → Tool Options → Decompiler에서
 **Decompiler Timeout**과 **Max Payload**를 늘리세요. `HermesExportDecomp.java`는 headless 두 번째 인자로 함수당 제한 시간(초)을 받습니다.
+실패한 함수의 주소, 크기, 이유는 `<저장한 파일>.failed.tsv`에 모입니다.
 
 ## JDK
 

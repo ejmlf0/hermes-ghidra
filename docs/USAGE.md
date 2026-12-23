@@ -259,6 +259,7 @@ Window → **Decompile**을 열고 Listing에서 함수를 고르면 의사 코�
 - 그 밖의 `Call*` 대상은 Listing의 `=>F2_request` 표시나 XREF로 확인하세요
 
 모든 함수의 의사 코드를 파일 하나로 저장하려면 Script Manager에서 `HermesExportDecomp.java`를 실행하고 저장할 파일을 고릅니다.
+함수 1,000개마다 진행 상황이 콘솔에 나오고, 실패한 함수가 있으면 `<저장한 파일>.failed.tsv`에 따로 적습니다.
 결과 예는 [`examples/output/decompiled.c`](../examples/output/decompiled.c)에 있습니다.
 
 데모 앱으로 따라 하는 전체 과정은 [EXAMPLE.md](EXAMPLE.md)에 있습니다.

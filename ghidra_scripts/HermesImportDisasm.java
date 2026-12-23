@@ -4,7 +4,8 @@
 //
 // 선행: hermes_image.bin 을 Raw Binary, Language Hermes:LE:32:vNN, Base 0x0 으로 임포트 후 CodeBrowser 로 연다.
 // 실행: Script Manager > HermesImportDisasm.java > hermes_ghidra.json 선택
-//       (headless: -postScript HermesImportDisasm.java <json 경로>)
+//       (headless: -postScript HermesImportDisasm.java <json 경로> [force])
+//       번들과 다른 버전의 Language 로 임포트했으면 멈춘다. force 를 주면 그대로 진행한다.
 //@category Hermes
 
 import ghidra.app.cmd.disassemble.DisassembleCommand;
@@ -57,8 +58,14 @@ public class HermesImportDisasm extends GhidraScript {
 
         String lang = currentProgram.getLanguageID().getIdAsString();
         if (root.has("language_id") && !lang.equals(root.get("language_id").getAsString())) {
-            println("[!] 경고: 프로그램 언어(" + lang + ")와 번들 버전(" +
-                root.get("language_id").getAsString() + ")이 다릅니다.");
+            // 버전마다 opcode 번호가 달라 전체가 엉뚱하게 해석된다
+            String msg = "프로그램 언어(" + lang + ")와 번들 버전(" + root.get("language_id").getAsString() + ")이 다릅니다.";
+            boolean force = args.length > 1 && args[1].equals("force");
+            if (!force && (isRunningHeadless() || !askYesNo("Hermes 버전이 다름",
+                    msg + "\n명령어가 엉뚱하게 해석됩니다. 그래도 진행할까요?"))) {
+                throw new IllegalStateException(msg + " 맞는 Language 로 다시 임포트하세요.");
+            }
+            println("[!] 경고: " + msg);
         }
 
         Address base = currentProgram.getMemory().getMinAddress();

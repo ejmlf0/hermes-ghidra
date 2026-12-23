@@ -356,6 +356,19 @@ class Processor(unittest.TestCase):
         released = {51, 58, 59, 60, 62, 71, 74, 76, 83, 84, 85, 89, 90, 94, 96, 98, 99}
         self.assertLessEqual(released, {int(v) for v in hbc.opcode_table()})
 
+    def test_table_is_well_formed(self):
+        """표를 고치거나 새 버전을 추가하다 잘리거나 겹친 항목이 생기면 여기서 걸린다."""
+        known = {"Reg8", "Reg32", "UInt8", "UInt16", "UInt32", "Addr8", "Addr32", "Imm32", "Double"}
+        for v, t in hbc.opcode_table().items():
+            with self.subTest(version=v):
+                self.assertRegex(t["source_commit"], r"^[0-9a-f]{40}$")
+                names = [e[0] for e in t["opcodes"]]
+                self.assertEqual(len(names), len(set(names)))
+                self.assertTrue(100 < len(names) <= 256, len(names))
+                for e in t["opcodes"]:
+                    self.assertLessEqual(set(e[1]), known, e)
+                    self.assertTrue(len(e) == 2 or len(e[2]) == len(e[1]), e)
+
     def test_generates_all_versions(self):
         sys.path.insert(0, os.path.join(ROOT, "processor"))
         import gen_hermes_sleigh as gen

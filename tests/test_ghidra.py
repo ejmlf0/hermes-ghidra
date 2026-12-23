@@ -53,20 +53,20 @@ class Decompile(unittest.TestCase):
         cls.tmp.cleanup()
 
     @classmethod
-    def run_one(cls, path):
-        base = os.path.join(cls.tmp.name, os.path.basename(path)[:-4])
+    def run_one(cls, path, lang=None, extra=(), tag=""):
+        base = os.path.join(cls.tmp.name, os.path.basename(path)[:-4] + tag)
         pkg, proj, out = base + "_pkg", base + "_proj", base + ".c"
         os.makedirs(proj)
         subprocess.run([sys.executable, os.path.join(ROOT, "hbcconvertghidra.py"), path, "-o", pkg],
                        check=True, stdout=subprocess.DEVNULL)
         with open(os.path.join(pkg, "hermes_ghidra.json"), encoding="utf-8") as fp:
-            lang = json.load(fp)["language_id"]
+            lang = lang or json.load(fp)["language_id"]
         script = "analyzeHeadless.bat" if os.name == "nt" else "analyzeHeadless"
         r = subprocess.run(
             [os.path.join(GHIDRA, "support", script), proj, "t",
              "-import", os.path.join(pkg, "hermes_image.bin"), "-loader", "BinaryLoader",
              "-processor", lang, "-noanalysis", "-scriptPath", os.path.join(ROOT, "ghidra_scripts"),
-             "-postScript", "HermesImportDisasm.java", os.path.join(pkg, "hermes_ghidra.json"),
+             "-postScript", "HermesImportDisasm.java", os.path.join(pkg, "hermes_ghidra.json"), *extra,
              "-postScript", "HermesExportDecomp.java", out],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = r.stdout.decode("utf-8", "replace")
@@ -81,6 +81,19 @@ class Decompile(unittest.TestCase):
                 with self.subTest(bundle=name):
                     self.assertIsNotNone(fns, log[-3000:])
                     yield log, fns
+
+    def test_wrong_language_stops(self):
+        """다른 버전의 Language 로 임포트하면 멈추고, 뒤의 스크립트가 엉뚱한 결과를 저장하지 않는다."""
+        path = os.path.join(HERE, "fixtures", "probe_env_v98.hbc")
+        with ThreadPoolExecutor(2) as ex:
+            stop = ex.submit(self.run_one, path, "Hermes:LE:32:v96", (), "_stop")
+            force = ex.submit(self.run_one, path, "Hermes:LE:32:v96", ("force",), "_force")
+        log, fns = stop.result()
+        self.assertIsNone(fns, log[-3000:])
+        self.assertIn("이 다릅니다. 맞는 Language 로 다시 임포트하세요", log)
+        log, fns = force.result()
+        self.assertIsNotNone(fns, log[-3000:])
+        self.assertIn("[!] 경고: 프로그램 언어(Hermes:LE:32:v96)", log)
 
     def test_import_is_complete(self):
         for name in ("probe", "probe_gen", "probe_env", "probe_class", "probe_metro"):
