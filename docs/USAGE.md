@@ -1,8 +1,9 @@
 # 사용 가이드
 
 React Native 앱의 Hermes 번들을 Ghidra에서 분석하기까지의 전체 절차입니다.
-처음 쓰는 경우 1장부터 순서대로 따라 하면 됩니다.
+확장을 쓰면 바로 아래 [0장](#0-확장으로-바로-열기)만으로 끝나고, 변환기를 쓰면 1장부터 순서대로 따라 하면 됩니다.
 
+- [0. 확장으로 바로 열기](#0-확장으로-바로-열기)
 - [1. 준비](#1-준비)
 - [2. 프로세서 모듈 설치](#2-프로세서-모듈-설치)
 - [3. 앱에서 번들 꺼내기](#3-앱에서-번들-꺼내기)
@@ -15,6 +16,57 @@ React Native 앱의 Hermes 번들을 Ghidra에서 분석하기까지의 전체 �
 문제가 생기면 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)를 보세요.
 
 ---
+
+## 0. 확장으로 바로 열기
+
+파이썬 없이 Ghidra만으로 번들을 엽니다. 1, 2, 4장과 5-1, 5-2장을 대신합니다.
+
+### 설치
+
+1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 `ghidra_<버전>_PUBLIC_..._HermesGhidra.zip`을 받습니다. 압축은 풀지 않습니다.
+2. Ghidra 프로젝트 창에서 **File → Install Extensions** → 초록 `+` → zip 선택 → OK
+3. Ghidra를 다시 시작합니다.
+
+전에 `<GHIDRA_HOME>/Ghidra/Processors/Hermes`를 복사해 두었다면 지우세요. 그대로 두어도 열리지만, 예전 버전이 남아 있으면 그쪽 정의가 쓰일 수 있고 로그에 `previously defined` 오류가 나옵니다.
+
+### 열기
+
+1. **File → Import File** → `index.android.bundle`(iOS는 `main.jsbundle`)
+2. Format이 `React Native Hermes Bytecode`, Language가 번들 버전에 맞게 잡혀 있으면 OK
+
+![확장 임포트 창](images/14_extension_import.png)
+
+APK에서 꺼내지 않아도 됩니다. **File → Open File System**으로 APK를 열고 `assets/index.android.bundle`에서 우클릭 → **Import**를 고르세요. iOS IPA는 복호화한 것이어야 합니다.
+
+함수 6,538개짜리 React Native 앱 번들이 12초쯤 걸렸습니다. 바로 [5-3장](#5-3-결과-확인)의 상태가 되며, 임포터 스크립트를 돌릴 필요가 없습니다. 자동 분석은 결과에 엉뚱한 것을 더하므로 꺼 두었고, 묻지도 않습니다.
+
+### 먼저 볼 것
+
+**Window → Bookmarks**에서 `Findings`로 거르면 키·비밀값, URL, 경로, 루팅·후킹 탐지, 인증서 고정 후보가 그것을 쓰는 함수와 함께 나옵니다. 줄을 누르면 그 함수로 갑니다. 내용과 한계는 [4장](#4-번들-변환)의 `findings.tsv`와 같습니다.
+
+![Hermes Findings](images/15_extension_findings.png)
+
+Script Manager에서 `HermesExportReports.java`를 실행하면 `findings.tsv`, `modules.tsv`, `out.hasm`을 고른 폴더에 저장합니다. `HermesExportDecomp.java`도 확장에 들어 있습니다.
+
+### headless
+
+```bash
+mkdir -p "$PWD/ghidra_proj"
+<GHIDRA_HOME>/support/analyzeHeadless "$PWD/ghidra_proj" app \
+  -import index.android.bundle \
+  -postScript HermesExportReports.java "$PWD/reports" \
+  -postScript HermesExportDecomp.java "$PWD/decompiled.c"
+```
+
+### 확장 직접 만들기
+
+받을 zip이 없는 Ghidra 버전이면 직접 만듭니다. JDK 21, Gradle 8.5 이상, 파이썬 3.8 이상이 필요하고, 파이썬은 빌드할 때만 씁니다.
+
+```bash
+git clone https://github.com/ejmlf0/hermes-ghidra.git && cd hermes-ghidra
+gradle -p extension -PGHIDRA_INSTALL_DIR=<GHIDRA_HOME>
+# -> extension/dist/ghidra_<버전>_PUBLIC_<날짜>_HermesGhidra.zip
+```
 
 ## 1. 준비
 
@@ -338,4 +390,5 @@ Windows는 `analyzeHeadless.bat`를 쓰고 줄바꿈 `\` 대신 `^`를 씁니다
 
   같은 출력 폴더에 생성하면 이전에 만든 버전도 언어 목록에 남으므로 새 버전만 생성해도 됩니다.
 - **이 저장소를 업데이트했을 때**: 프로세서 정의가 바뀌었을 수 있으니 2장대로 다시 생성·복사하고, 번들 변환과 임포트부터 다시 하세요. 임포터가 `프로세서 모듈이 예전 버전입니다`라고 경고하면 모듈을 다시 만들지 않은 것입니다.
+- **확장**: 업데이트는 새 zip을 같은 방법으로 설치하고, 삭제는 **File → Install Extensions**에서 체크를 풉니다. Ghidra를 새 버전으로 바꾸면 그 버전의 zip을 다시 설치해야 합니다. 이미 연 프로그램은 그대로이니, 새 분석 결과가 필요하면 번들을 다시 임포트하세요.
 - **삭제**: Ghidra를 끄고 `<GHIDRA_HOME>/Ghidra/Processors/Hermes` 폴더를 지웁니다.

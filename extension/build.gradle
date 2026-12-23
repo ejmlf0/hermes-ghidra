@@ -1,0 +1,54 @@
+// Hermes 번들을 바로 여는 Ghidra 확장. 만드는 법: gradle -PGHIDRA_INSTALL_DIR=<Ghidra 폴더>
+// 결과는 dist/ 의 zip 이고, 만들 때 쓴 Ghidra 버전에만 설치된다. 빌드에는 파이썬이 필요하지만 쓸 때는 필요 없다.
+def ghidra = project.findProperty('GHIDRA_INSTALL_DIR') ?: System.getenv('GHIDRA_INSTALL_DIR')
+if (!ghidra) throw new GradleException('GHIDRA_INSTALL_DIR 를 지정하세요: gradle -PGHIDRA_INSTALL_DIR=<Ghidra 폴더>')
+apply from: new File(ghidra, 'support/buildExtension.gradle').canonicalPath
+
+def root = projectDir.parentFile
+def generated = layout.buildDirectory.dir('generated').get().asFile
+
+// 로더 API 가 Ghidra 12 에서 바뀌었다
+def newApi = !zipTree(new File(ghidra, 'Ghidra/Features/Base/lib/Base.jar'))
+    .matching { include 'ghidra/app/util/opinion/Loader$ImporterSettings.class' }.empty
+
+// 프로그램에 이름, 주석, 참조를 붙이는 코드는 임포터 스크립트의 것을 패키지 선언만 더해 그대로 쓴다
+tasks.register('importerSource', Copy) {
+    from(new File(root, 'ghidra_scripts')) { include 'HermesImportDisasm.java' }
+    into new File(generated, 'java/hermes')
+    def first = true
+    filter { line -> if (first) { first = false; 'package hermes; ' + line } else line }
+    filteringCharset = 'UTF-8'
+}
+
+tasks.register('processor', Exec) {
+    def out = new File(generated, 'processor')
+    inputs.files new File(root, 'processor/gen_hermes_sleigh.py'), new File(root, 'processor/hermes_opcodes.json'), new File(root, 'hbc.py')
+    outputs.dir out
+    commandLine project.findProperty('PYTHON') ?: (System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3'),
+        new File(root, 'processor/gen_hermes_sleigh.py').path, '--all', '-o', out.path, '--ghidra', new File(ghidra).canonicalPath
+}
+
+sourceSets.main.java {
+    srcDir new File(generated, 'java')
+    srcDir newApi ? 'src/ghidra12/java' : 'src/ghidra11/java'
+}
+compileJava {
+    dependsOn 'importerSource'
+    options.encoding = 'UTF-8'
+}
+processResources {
+    from(new File(root, 'processor/hermes_opcodes.json')) { into 'hermes' }
+}
+
+buildExtension {
+    dependsOn 'processor'
+    from(new File(generated, 'processor/data')) { into "${project.name}/data" }
+    from(new File(root, 'ghidra_scripts')) {
+        include 'HermesExportDecomp.java'
+        into "${project.name}/ghidra_scripts"
+    }
+    from(root) {
+        include 'LICENSE', 'THIRD_PARTY_NOTICES.md'
+        into project.name
+    }
+}

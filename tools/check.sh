@@ -2,7 +2,7 @@
 # 공개 전 전체 점검. 하나라도 실패하면 1로 끝난다.
 #   tools/check.sh                      Ghidra 없이
 #   tools/check.sh --ghidra <폴더>      실제 Ghidra 디컴파일까지.
-#                                       그 Ghidra 의 Hermes 프로세서를 지금 소스로 다시 설치한다.
+#                                       그 Ghidra 의 Hermes 프로세서와 확장(gradle 이 있을 때)을 지금 소스로 다시 설치한다.
 GHIDRA_DIR=
 if [ "${1:-}" = --ghidra ]; then
     GHIDRA_DIR=$(cd "${2:?Ghidra 폴더를 지정하세요}" && pwd) || exit 1
@@ -77,6 +77,15 @@ ghidra() {
     python3 processor/gen_hermes_sleigh.py --all -o "$GHIDRA_DIR/Ghidra/Processors/Hermes" --ghidra "$GHIDRA_DIR" &&
         GHIDRA_HOME="$GHIDRA_DIR" python3 -m unittest tests/test_ghidra.py
 }
+extension() {
+    [ -n "$GHIDRA_DIR" ] || skip "--ghidra <폴더> 를 주면 실행"
+    command -v gradle >/dev/null || skip "gradle 없음 (맥: brew install gradle)"
+    local installed="$GHIDRA_DIR/Ghidra/Extensions/HermesGhidra"
+    rm -rf extension/dist
+    gradle -q --no-daemon -p extension -PGHIDRA_INSTALL_DIR="$GHIDRA_DIR" &&
+        rm -rf "$installed" && unzip -q extension/dist/*.zip -d "$GHIDRA_DIR/Ghidra/Extensions" &&
+        GHIDRA_HOME="$GHIDRA_DIR" python3 -m unittest tests/test_extension.py
+}
 
 step "변환기 테스트" unit
 step "실제 Ghidra 디컴파일 테스트" ghidra
@@ -86,6 +95,9 @@ step "비밀값(gitleaks)" secrets
 step "공개 금지어" private_words
 step "라이선스와 고지" licenses
 
+wait
+# 같은 Ghidra 에 설치하므로 프로세서 테스트가 끝난 뒤에 돌린다
+step "확장 빌드와 테스트" extension
 wait
 # 다른 단계의 출력에도 금지어가 섞일 수 있어 전체를 가려서 내보낸다.
 set -o pipefail

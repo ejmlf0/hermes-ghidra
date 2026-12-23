@@ -53,3 +53,9 @@ jobs:
       - name: Build and install the processor (all versions)
         run: python processor/gen_hermes_sleigh.py --all -o "$GHIDRA_HOME/Ghidra/Processors/Hermes" --ghidra "$GHIDRA_HOME"
       - run: python -m unittest tests/test_ghidra.py -v
+      - name: Build and install the extension
+        run: |
+          rm -r "$GHIDRA_HOME/Ghidra/Processors/Hermes"
+          gradle --no-daemon -p extension -PGHIDRA_INSTALL_DIR="$GHIDRA_HOME"
+          unzip -q extension/dist/*.zip -d "$GHIDRA_HOME/Ghidra/Extensions"
+      - run: python -m unittest tests/test_extension.py -v

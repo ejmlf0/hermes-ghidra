@@ -54,7 +54,6 @@ public class HermesImportDisasm extends GhidraScript {
         File jf = args.length > 0 ? new File(args[0]) : askFile("hermes_ghidra.json 선택", "Open");
         JsonObject root = JsonParser.parseString(
             new String(Files.readAllBytes(jf.toPath()), StandardCharsets.UTF_8)).getAsJsonObject();
-        JsonArray funcs = root.getAsJsonArray("functions");
 
         String lang = currentProgram.getLanguageID().getIdAsString();
         if (root.has("language_id") && !lang.equals(root.get("language_id").getAsString())) {
@@ -67,7 +66,12 @@ public class HermesImportDisasm extends GhidraScript {
             }
             println("[!] 경고: " + msg);
         }
+        annotate(root);
+    }
 
+    /** currentProgram 에 root(hermes_ghidra.json 의 내용)를 적용한다. Ghidra 확장의 로더도 이 메서드를 쓴다. */
+    void annotate(JsonObject root) throws Exception {
+        JsonArray funcs = root.getAsJsonArray("functions");
         Address base = currentProgram.getMemory().getMinAddress();
         long span = currentProgram.getMemory().getMaxAddress().getOffset() - base.getOffset();
         Map<Long, String> nameById = new HashMap<>();

@@ -36,3 +36,8 @@ __pycache__/
 
 # 예외: 회귀 테스트용 더미 번들 (tests/probe*.js 로 만든 것)
 !tests/fixtures/*.hbc
+
+# 확장 빌드 결과
+extension/.gradle/
+extension/build/
+extension/dist/

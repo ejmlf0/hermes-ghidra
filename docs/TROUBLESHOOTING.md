@@ -1,5 +1,18 @@
 # 문제 해결
 
+## Ghidra 확장
+
+### Format에 `React Native Hermes Bytecode`가 없음
+- 확장을 설치한 뒤 Ghidra를 다시 시작했는지, **File → Install Extensions** 목록에 `HermesGhidra`가 체크돼 있는지 확인하세요.
+- 평문 JS이거나 지원하지 않는 HBC 버전이면 나오지 않습니다. 지원하지 않는 버전이면 로그에 버전 번호가 남습니다.
+- 앞에 다른 헤더가 붙은 파일은 알아보지 못합니다. 첫 8바이트가 `c61fbc03c103191f`여야 합니다.
+
+### 설치할 때 버전이 다르다고 나옴
+확장 zip은 만들 때 쓴 Ghidra 버전 전용입니다. 같은 버전의 zip을 받거나 [직접 만드세요](USAGE.md#확장-직접-만들기).
+
+### 로그에 `Language Hermes:LE:32:vNN previously defined`
+예전에 복사한 `<GHIDRA_HOME>/Ghidra/Processors/Hermes`가 함께 있습니다. 그 폴더를 지우고 Ghidra를 다시 시작하세요.
+
 ## 변환기 (hbcconvertghidra.py)
 
 ### `Hermes 바이트코드가 아닙니다 (매직 불일치)`

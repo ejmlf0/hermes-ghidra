@@ -12,6 +12,7 @@ A toolchain for analyzing React Native **Hermes bytecode (HBC)** in Ghidra.
 
 ![Analyzing isJailbroken](docs/images/02b_listing_isJailbroken_literal.png)
 
+- **Ghidra extension**: opens a bundle directly, with no conversion step, even from inside an APK. The processor and the analysis below are all included.
 - **Hermes SLEIGH processor**: disassembles opcodes into real instructions and defines p-code semantics for every opcode, so the **Ghidra decompiler** works. Supports HBC v51–v99.
 - **Converter**: parses the bundle itself (built-in disassembler `hbc.py`) and produces a Ghidra image, function metadata and a full disassembly listing. No external dependencies.
 - **Ghidra importer script**: creates functions and adds names, size/call counts, closure relations, strings, object/array literal comments and bookmarks.
@@ -31,7 +32,19 @@ A toolchain for analyzing React Native **Hermes bytecode (HBC)** in Ghidra.
 
 ## Quick start
 
-Only the Python 3.8+ standard library is used. Nothing to install.
+### Open directly with the extension (recommended)
+
+1. Download the zip for the **same version** of Ghidra from [Releases](https://github.com/ejmlf0/hermes-ghidra/releases), or build it: `gradle -p extension -PGHIDRA_INSTALL_DIR=<GHIDRA_HOME>` (needs Gradle, JDK 21 and Python 3; the result is in `extension/dist`).
+2. In the Ghidra project window choose **File → Install Extensions** → `+` → the zip, then restart Ghidra.
+3. Open `index.android.bundle` with **File → Import File**. The format is detected as `React Native Hermes Bytecode`; just press OK.
+
+![Bundle opened with the extension](docs/images/15_extension_findings.png)
+
+To see likely keys, URLs and root detection first, open **Window → Bookmarks** and filter by `Findings`. `HermesExportReports.java` in the Script Manager saves `findings.tsv`, `modules.tsv` and `out.hasm`.
+
+### Open with the converter
+
+Use this when you cannot install extensions, or want the report files without Ghidra. Only the Python 3.8+ standard library is used. Nothing to install.
 
 ```bash
 # 1. Check the bundle's HBC version
@@ -121,6 +134,7 @@ flow.py                                 follows functions through object propert
 modules.py                              writes the React Native module list (modules.tsv)
 findings.py                             writes likely keys, URLs, root detection and pinning (findings.tsv)
 hbc.py                                  HBC parser/disassembler (run alone to check a bundle's version)
+extension/                              Ghidra extension that opens bundles directly (loader, Java port of the analysis)
 ghidra_scripts/HermesImportDisasm.java  Ghidra importer (disassembly + functions/comments/bookmarks/xrefs)
 ghidra_scripts/HermesExportDecomp.java  saves decompiler output for all functions to a file
 processor/gen_hermes_sleigh.py          Hermes processor module generator (instructions + p-code)
@@ -135,7 +149,7 @@ docs/                                   example, usage guide, troubleshooting, s
 
 ## Requirements
 
-- Python 3.8+ (no extra packages)
+- For the converter: Python 3.8+ (no extra packages). The extension does not need Python
 - Ghidra 11.x or 12.x with JDK 21 (tested on Ghidra 11.3.2 and 12.1.4)
 
 ## How it works and limitations
@@ -200,6 +214,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 <details>
 <summary>Details</summary>
 
+- The extension's analysis gives the same results as the Python converter on the 45 test bundles, 4 React Native 0.76 app bundles and 150 damaged bundles. Programs opened by the extension from the test bundles match those built by the importer (Ghidra 11.3.2 and 12.1.4).
 - slaspecs for all 31 versions pass the sleigh compilers of Ghidra 11.3.2 and 12.1.4.
 - The regression tests decompile bundles of 11 versions (v59–v99) in both Ghidra versions and check the contents.
 - `examples/demo_app.js` and `examples/sample.js`, compiled with hermesc (hermes-compiler 0.17.0, HBC v96), checked in the GUI and headless:
@@ -230,7 +245,7 @@ Several Hermes analysis tools already exist. This one targets "in Ghidra, across
 **How this differs**
 
 - **Versions**: processors (with p-code) for 31 versions from v51 to v99, generated from opcode tables extracted from Hermes sources. HermesLoader targets v96.
-- **Setup**: no Ghidra extension build (Gradle/Eclipse) and no Python packages; run a script and copy a folder.
+- **Setup**: install one extension zip and open bundles directly. Without the extension, the standard-library Python scripts and a folder copy are enough.
 - **Assessment-oriented annotations and xrefs**: per-function strings, object/array literals and closure relations, plus string, closure and (partly inferred) call references.
 - **Limitation**: decompiler output shows Hermes operations as calls. If you need code close to the original JavaScript, a dedicated decompiler such as hermes-decomp is a better fit.
 

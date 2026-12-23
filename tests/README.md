@@ -7,9 +7,16 @@ python -m unittest tests/test_convert.py -v
 # 실제 Ghidra 로 디컴파일해 내용 확인. 2분 안팎
 python processor/gen_hermes_sleigh.py --all -o <GHIDRA_HOME>/Ghidra/Processors/Hermes --ghidra <GHIDRA_HOME>
 GHIDRA_HOME=<GHIDRA_HOME> python -m unittest tests/test_ghidra.py -v
+
+# 확장: 자바 분석과 로더의 결과가 파이썬 변환기, 임포터의 결과와 같은지 비교. 1~2분
+gradle -p extension -PGHIDRA_INSTALL_DIR=<GHIDRA_HOME>
+unzip -o extension/dist/*.zip -d <GHIDRA_HOME>/Ghidra/Extensions
+GHIDRA_HOME=<GHIDRA_HOME> python -m unittest tests/test_extension.py -v
 ```
 
-`GHIDRA_HOME`이 없으면 두 번째 테스트는 건너뜁니다. `JOBS=4`처럼 동시에 돌릴 Ghidra 수를 정할 수 있습니다(기본 3).
+분석 코드를 고칠 때는 파이썬(`hbc.py`, `xref.py`, `flow.py`, `modules.py`, `findings.py`)과 자바(`extension/src/main/java/hermes/`)를 함께 고쳐야 합니다. 한쪽만 고치면 마지막 테스트가 실패합니다.
+
+`GHIDRA_HOME`이 없으면 뒤의 두 테스트는 건너뜁니다. `JOBS=4`처럼 동시에 돌릴 Ghidra 수를 정할 수 있습니다(기본 3).
 GitHub Actions(`.github/workflows/test.yml`)에서도 Ghidra 11.3.2와 12.1.4로 같은 테스트를 돌립니다.
 
 ## 테스트 번들

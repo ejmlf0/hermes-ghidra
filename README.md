@@ -12,6 +12,7 @@ React Native **Hermes 바이트코드(HBC)** 를 Ghidra에서 분석하기 위�
 
 ![isJailbroken 함수 분석 화면](docs/images/02b_listing_isJailbroken_literal.png)
 
+- **Ghidra 확장**: 번들을 변환 없이 바로 엽니다. APK 안의 번들도 열리고, 아래 프로세서와 분석이 모두 들어 있습니다.
 - **Hermes SLEIGH 프로세서**: opcode를 실제 명령어로 디스어셈블하고, 모든 opcode의 의미(p-code)를 정의해 **Ghidra 디컴파일러**가 동작합니다. HBC v51~v99를 지원합니다.
 - **변환기**: 번들을 직접 파싱해(자체 디스어셈블러 `hbc.py`) Ghidra용 이미지·함수 메타데이터·디스어셈블 목록을 만듭니다. 외부 의존성이 없습니다.
 - **Ghidra 임포터 스크립트**: 함수를 만들고 이름, 크기·호출 수, 클로저 관계, 문자열, 객체·배열 리터럴 주석과 북마크를 붙입니다.
@@ -30,7 +31,19 @@ React Native **Hermes 바이트코드(HBC)** 를 Ghidra에서 분석하기 위�
 
 ## 빠른 시작
 
-파이썬 3.8+ 표준 라이브러리만 씁니다. 설치할 패키지가 없습니다.
+### 확장으로 바로 열기 (권장)
+
+1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 zip을 받습니다. 없으면 [직접 만듭니다](docs/USAGE.md#확장-직접-만들기).
+2. Ghidra 프로젝트 창에서 **File → Install Extensions** → `+` → zip 선택 → Ghidra 재시작
+3. **File → Import File**로 `index.android.bundle`을 엽니다. Format이 `React Native Hermes Bytecode`로 잡히면 OK만 누르면 됩니다.
+
+![확장 화면](docs/images/15_extension_findings.png)
+
+키 후보, URL, 루팅 탐지처럼 먼저 볼 값은 **Window → Bookmarks**에서 `Findings`로 거르면 나옵니다.
+
+### 변환기로 열기
+
+확장을 설치할 수 없거나, 표를 파일로 먼저 보고 싶거나, 다른 도구와 이어 쓸 때의 방법입니다. 파이썬 3.8+ 표준 라이브러리만 씁니다. 설치할 패키지가 없습니다.
 
 ```bash
 # 1. 번들의 HBC 버전 확인
@@ -122,6 +135,7 @@ flow.py                                 객체 속성과 React Native 모듈을 
 modules.py                              React Native 모듈 목록(modules.tsv) 작성
 findings.py                             키·URL·루팅 탐지·인증서 고정 후보 목록(findings.tsv) 작성
 hbc.py                                  HBC 파서·디스어셈블러 (단독 실행 시 버전 확인)
+extension/                              번들을 바로 여는 Ghidra 확장 (로더, 자바로 옮긴 분석)
 ghidra_scripts/HermesImportDisasm.java  Ghidra 임포터 (디스어셈블 + 함수/주석/북마크/상호참조)
 ghidra_scripts/HermesExportDecomp.java  전 함수 디컴파일 결과를 파일로 저장
 processor/gen_hermes_sleigh.py          Hermes 프로세서 모듈 생성기 (명령어 + p-code)
@@ -136,7 +150,7 @@ docs/                                   예제, 사용 가이드, 문제 해결,
 
 ## 요구 사항
 
-- Python 3.8 이상 (추가 패키지 없음)
+- 변환기로 열 때: Python 3.8 이상 (추가 패키지 없음). 확장으로 열 때는 필요 없습니다
 - Ghidra 11.x 또는 12.x, JDK 21 (Ghidra 11.3.2와 12.1.4에서 검증)
 
 ## 동작 방식과 한계
@@ -201,6 +215,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 <details>
 <summary>검증 항목 상세</summary>
 
+- 확장의 분석 결과는 테스트 번들 45개, React Native 0.76 앱 번들 4개, 손상시킨 번들 150개에서 파이썬 변환기와 같았습니다. 테스트 번들을 확장으로 연 프로그램도 임포터로 만든 것과 같습니다(Ghidra 11.3.2, 12.1.4).
 - 31개 버전의 slaspec이 모두 Ghidra 11.3.2와 12.1.4의 sleigh 컴파일러를 통과했습니다.
 - 회귀 테스트는 v59~v99 중 11개 버전의 번들을 두 Ghidra에서 디컴파일해 내용을 확인합니다.
 - `examples/demo_app.js`, `examples/sample.js`를 hermesc(hermes-compiler 0.17.0, HBC v96)로 컴파일해 GUI와 headless에서 확인했습니다.
@@ -231,7 +246,7 @@ Hermes 분석 도구는 이미 여럿 있습니다. 이 저장소는 그중 "Ghi
 **이 저장소와의 차이**
 
 - **지원 버전**: v51~v99 31개 버전의 프로세서(p-code 포함)를 Hermes 소스에서 추출한 opcode 표로 생성합니다. HermesLoader는 v96 대상입니다.
-- **설치**: Ghidra 확장 빌드(Gradle·Eclipse)도, 파이썬 패키지도 없이 스크립트 실행과 폴더 복사로 끝납니다.
+- **설치**: 확장 zip 하나를 설치하면 번들을 바로 엽니다. 확장을 쓰지 않아도 파이썬 표준 라이브러리만으로 스크립트 실행과 폴더 복사로 쓸 수 있습니다.
 - **진단용 주석과 상호참조**: 함수마다 문자열·객체/배열 리터럴·클로저 관계를 붙이고, 문자열·클로저·호출(일부 추정) 상호참조를 만듭니다.
 - **한계**: 디컴파일 결과는 Hermes 연산을 호출 형태로 보여 주는 수준입니다. 원래 JavaScript에 가까운 코드가 필요하면 hermes-decomp 같은 전용 디컴파일러가 더 낫습니다.
 
