@@ -33,6 +33,7 @@ final class Flow {
     private static final Set<String> HOLDERS = Set.of("f", "o", "X", "module");     // 속성을 저장할 수 있는 대상
     /** 값 하나가 가질 수 있는 대상 수. 넘는 것은 버린다 (큰 라이브러리의 공용 함수에서 몇백 개씩 모인다) */
     private static final int MAX_TARGETS = 100;
+    private static final int MAX_DEPENDENCIES = 10000;      // 손상된 번들의 터무니없는 번호를 막는다
     private static final int MAX_NAME_DEPTH = 6;            // 호출 이름을 만들 때 거슬러 올라가는 단계
     private static final int MAX_NAME_LEN = 120;
     private static final Tup P1 = Tup.of("P", 1);
@@ -60,18 +61,34 @@ final class Flow {
                 Facts.Result r = f.results.get(off);
                 if (r.args().size() < 3 || !calls(r.callee(), "__d")) continue;
                 List<Long> factory = pick(r.args().get(1), "f"), number = pick(r.args().get(2), "n");
-                // 가져오는 모듈이 없으면 최근 Metro 는 deps 를 아예 넘기지 않는다
-                boolean hasDeps = r.args().size() > 3;
-                List<Long> deps = hasDeps ? pick(r.args().get(3), "a") : List.of();
-                if (factory.size() != 1 || number.size() != 1 || hasDeps && deps.size() != 1) continue;
+                if (factory.size() != 1 || number.size() != 1) continue;
                 Func fn = functions.get(factory.get(0));
                 if (fn == null || fn.paramCount != MODULE_PARAM_COUNT) continue;
-                List<Long> items = new ArrayList<>();
-                if (hasDeps) for (Lit x : f.arrays.getOrDefault(deps.get(0), List.of())) items.add(integer(x));
-                modules.putIfAbsent(number.get(0), new Module(factory.get(0), items));
+                modules.putIfAbsent(number.get(0), new Module(factory.get(0),
+                    dependencies(f, r.args().size() > 3 ? r.args().get(3) : Set.of())));
             }
         }
         return modules;
+    }
+
+    /**
+     * __d 의 의존 모듈 목록. 최근 Metro 는 가져오는 것이 없으면 빼거나 null 을 넣고,
+     * import() 를 쓰는 개발용 번들에서는 {0: id, 1: id, paths: {...}} 모양으로 넣는다.
+     */
+    private static List<Long> dependencies(Facts f, Set<Tup> vals) {
+        List<Long> items = new ArrayList<>();
+        if (vals.size() != 1) return items;
+        Tup v = vals.iterator().next();
+        if (v.is("a")) {
+            for (Lit x : f.arrays.getOrDefault(v.num(1), List.of())) items.add(integer(x));
+        } else if (v.is("o")) {
+            TreeMap<Long, Lit> fields = new TreeMap<>();
+            f.objects.getOrDefault(v.num(1), Map.of()).forEach((key, x) -> {
+                if (key instanceof Tup k && k.is("n") && k.at(1) instanceof Long n && n >= 0 && n < MAX_DEPENDENCIES) fields.put(n, x);
+            });
+            for (long i = 0; !fields.isEmpty() && i <= fields.lastKey(); i++) items.add(fields.containsKey(i) ? integer(fields.get(i)) : null);
+        }
+        return items;
     }
 
     private static Long integer(Lit x) {

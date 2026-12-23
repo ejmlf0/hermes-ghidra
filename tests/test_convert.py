@@ -218,7 +218,7 @@ class Xref(unittest.TestCase):
             fns = {f["id"]: f for f in meta["functions"]}
             self.assertEqual([(m, deps) for m, _, deps, _ in meta["modules"]], [
                 (10, []), (11, []), (12, []), (13, []), (14, [13, 10]), (20, [11, 10, 12, 14]), (21, [20, 30]),
-                (30, [31]), (31, [32]), (32, [])])
+                (30, [31]), (31, [32]), (32, []), (40, [None, 41, 42]), (41, []), (42, []), (43, [])])
             for m, fid, _, _ in meta["modules"]:
                 self.assertEqual(fns[fid]["label"], "module_%d" % m)
             screen = next(f for f in fns.values() if f["label"] == "screen")
@@ -244,6 +244,14 @@ class Xref(unittest.TestCase):
                           if kind == "c" and caller["offset"] <= a < caller["offset"] + caller["size"]]
                 self.assertIn("module_1", called)
                 self.assertIn("to_start", called)
+
+    def test_modules_of_development_bundle(self):
+        """deps 가 객체이거나 null 인 개발용 번들의 모듈도 찾고, 그 모듈의 함수로 잇는다."""
+        for meta, _ in self.each("probe_metro_v*.hbc"):
+            fns = {f["id"]: f for f in meta["functions"]}
+            f = next(f for f in fns.values() if f["label"] == "lazy_caller")
+            got = [[fns[t]["label"] for t in ts] for a, ts in meta["var_calls"] if f["offset"] <= a < f["offset"] + f["size"]]
+            self.assertEqual(sorted(got), [["module_41"], ["module_42"], ["to_bare"]])
 
     def test_labels_replace_minified_names(self):
         for meta, _ in self.each("probe_metro_v*.hbc"):

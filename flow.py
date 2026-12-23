@@ -21,10 +21,26 @@ MODULE_PARAMS = {2: "req", 3: "rdef", 4: "rall", 5: "module", 6: "X", 7: "deps"}
 MODULE_PARAM_COUNT = 8              # this 와 위 인자 7개
 NATIVE_TABLES = ("NativeModules", "nativeModuleProxy")
 MODULE_PARAM_NAMES = {1: "global", 2: "require"}
+MAX_DEPENDENCIES = 10000            # 손상된 번들의 터무니없는 번호를 막는다
 MAX_NAME_DEPTH = 6                  # 호출 이름을 만들 때 거슬러 올라가는 단계
 MAX_NAME_LEN = 120
 MAX_TARGETS = 100                   # 값 하나가 가질 수 있는 대상 수. 넘는 것은 버린다 (큰 라이브러리의 공용 함수에서 몇백 개씩 모인다)
 HOLDERS = ("f", "o", "X", "module")     # 속성을 저장할 수 있는 대상
+
+
+def _dependencies(f, vals):
+    """__d 의 의존 모듈 목록. 최근 Metro 는 가져오는 것이 없으면 빼거나 null 을 넣고,
+    import() 를 쓰는 개발용 번들에서는 {0: id, 1: id, paths: {...}} 모양으로 넣는다."""
+    items = []
+    if len(vals) == 1:
+        (kind, at, *_), = vals
+        if kind == "a":
+            items = f.arrays.get(at, ())
+        elif kind == "o":
+            fields = {int(k[1]): v for k, v in f.objects.get(at, {}).items()
+                      if isinstance(k, tuple) and k[0] == "n" and k[1] == k[1] // 1 and 0 <= k[1] < MAX_DEPENDENCIES}
+            items = [fields.get(i, ("", None)) for i in range(max(fields, default=-1) + 1)]
+    return [int(v) if k == "n" and v == v // 1 else None for k, v in items]
 
 
 def find_modules(facts, functions):
@@ -37,12 +53,9 @@ def find_modules(facts, functions):
             if len(args) < 3 or not any(v[0] == "g" and v[2].endswith("__d") for v in callee):
                 continue
             factory, number = ([v[1] for v in args[i] if v[0] == k] for i, k in ((1, "f"), (2, "n")))
-            # 가져오는 모듈이 없으면 최근 Metro 는 deps 를 아예 넘기지 않는다
-            deps = [v[1] for v in args[3] if v[0] == "a"] if len(args) > 3 else [None]
-            if len(factory) == len(number) == len(deps) == 1 and factory[0] in functions \
+            if len(factory) == len(number) == 1 and factory[0] in functions \
                     and functions[factory[0]].param_count == MODULE_PARAM_COUNT:
-                items = [int(v) if k == "n" and v == v // 1 else None for k, v in f.arrays.get(deps[0], ())]
-                modules.setdefault(number[0], (factory[0], items))
+                modules.setdefault(number[0], (factory[0], _dependencies(f, args[3] if len(args) > 3 else ())))
     return modules
 
 
