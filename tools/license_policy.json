@@ -1,0 +1,9 @@
+{
+  "third_party_files": {
+    "processor/hermes_opcodes.json": {
+      "license": "MIT",
+      "name": "facebook/hermes"
+    }
+  },
+  "packages": {}
+}
