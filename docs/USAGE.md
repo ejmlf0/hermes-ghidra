@@ -23,7 +23,7 @@ React Native 앱의 Hermes 번들을 Ghidra에서 분석하기까지의 전체 �
 
 ### 설치
 
-1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 `ghidra_<버전>_PUBLIC_..._HermesGhidra.zip`을 받습니다. 압축은 풀지 않습니다.
+1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 `ghidra_<버전>_PUBLIC_..._HermesGhidra.zip`을 받습니다. 압축은 풀지 않습니다. 같은 버전이 없으면 앞 두 자리가 같은 것(Ghidra 12.1.2면 12.1.4용)을 받고, 설치할 때 나오는 버전 경고에서 `Install Anyway`를 누릅니다.
 2. Ghidra 프로젝트 창에서 **File → Install Extensions** → 초록 `+` → zip 선택 → OK
 3. Ghidra를 다시 시작합니다.
 
@@ -60,7 +60,7 @@ mkdir -p "$PWD/ghidra_proj"
 
 ### 확장 직접 만들기
 
-받을 zip이 없는 Ghidra 버전이면 직접 만듭니다. JDK 21, Gradle 8.5 이상, 파이썬 3.8 이상이 필요하고, 파이썬은 빌드할 때만 씁니다.
+받을 zip이 없는 Ghidra 버전이면 직접 만듭니다. 그 Ghidra가 요구하는 JDK와 Gradle(11.2~12.1은 JDK 21과 Gradle 8.5 이상, 12.2는 JDK 25와 Gradle 9.1 이상), 파이썬 3.8 이상이 필요하고, 파이썬은 빌드할 때만 씁니다.
 
 ```bash
 git clone https://github.com/ejmlf0/hermes-ghidra.git && cd hermes-ghidra
@@ -73,8 +73,8 @@ gradle -p extension -PGHIDRA_INSTALL_DIR=<GHIDRA_HOME>
 | 항목 | 버전 | 비고 |
 |---|---|---|
 | Python | 3.8 이상 | Windows는 설치 시 "Add to PATH" 체크 |
-| Ghidra | 11.x 또는 12.x (11.3.2, 12.1.4에서 검증) | |
-| JDK | 21 | Ghidra 요구사항. JRE가 아닌 JDK |
+| Ghidra | 11.2 이상 (11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2에서 검증) | |
+| JDK | 21 (Ghidra 12.2는 25) | Ghidra 요구사항. JRE가 아닌 JDK |
 
 ```bash
 git clone https://github.com/ejmlf0/hermes-ghidra.git

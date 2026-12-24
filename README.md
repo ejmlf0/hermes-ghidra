@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)
-![Ghidra 11.x | 12.x](https://img.shields.io/badge/Ghidra-11.x%20%7C%2012.x-red.svg)
+![Ghidra 11.2–12.2](https://img.shields.io/badge/Ghidra-11.2%E2%80%9312.2-red.svg)
 ![HBC v51–v99](https://img.shields.io/badge/HBC-v51%E2%80%93v99-informational.svg)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 
@@ -33,7 +33,7 @@ React Native **Hermes 바이트코드(HBC)** 를 Ghidra에서 분석하기 위�
 
 ### 확장으로 바로 열기 (권장)
 
-1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 zip을 받습니다. 없으면 [직접 만듭니다](docs/USAGE.md#확장-직접-만들기).
+1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 zip을 받습니다(11.2부터 계열마다 마지막 버전용이 있고, [같은 계열이면 설치됩니다](docs/USAGE.md#0-확장으로-바로-열기)). 없으면 [직접 만듭니다](docs/USAGE.md#확장-직접-만들기).
 2. Ghidra 프로젝트 창에서 **File → Install Extensions** → `+` → zip 선택 → Ghidra 재시작
 3. **File → Import File**로 `index.android.bundle`을 엽니다. Format이 `React Native Hermes Bytecode`로 잡히면 OK만 누르면 됩니다.
 
@@ -152,7 +152,7 @@ docs/                                   예제, 사용 가이드, 문제 해결,
 ## 요구 사항
 
 - 변환기로 열 때: Python 3.8 이상 (추가 패키지 없음). 확장으로 열 때는 필요 없습니다
-- Ghidra 11.x 또는 12.x, JDK 21 (Ghidra 11.3.2와 12.1.4에서 검증)
+- Ghidra 11.2 이상과 그 Ghidra가 요구하는 JDK(12.1까지 21, 12.2는 25). 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2에서 검증
 
 ## 동작 방식과 한계
 
@@ -220,7 +220,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 <details>
 <summary>검증 항목 상세</summary>
 
-- 확장의 분석 결과는 테스트 번들 71개, React Native 0.76 앱 번들 4개, 위 오픈소스 앱 번들 15개, 손상시킨 번들 150개에서 파이썬 변환기와 같았습니다. 테스트 번들을 확장으로 연 프로그램도 임포터로 만든 것과 같습니다(Ghidra 11.3.2, 12.1.4).
+- 확장의 분석 결과는 테스트 번들 71개, React Native 0.76 앱 번들 4개, 위 오픈소스 앱 번들 4개, 손상시킨 번들 90개에서 파이썬 변환기와 같았습니다(1.13.0. 1.12.1에서는 오픈소스 앱 번들 15개 모두에서 확인). 테스트 번들을 확장으로 연 프로그램도 임포터로 만든 것과 같습니다(Ghidra 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2).
 - 31개 버전의 slaspec이 모두 Ghidra 11.3.2와 12.1.4의 sleigh 컴파일러를 통과했습니다.
 - 회귀 테스트는 v59~v99 중 11개 버전의 번들을 두 Ghidra에서 디컴파일해 내용을 확인합니다.
 - `examples/demo_app.js`, `examples/sample.js`를 hermesc(hermes-compiler 0.17.0, HBC v96)로 컴파일해 GUI와 headless에서 확인했습니다.

@@ -35,9 +35,14 @@ public class HermesLoader extends AbstractProgramWrapperLoader {
         HermesImporter.load(program, provider, log, monitor);
     }
 
-    @Override
+    // 11.4 에서 LoadSpec 인자가 늘었다. 어느 11.x 로 빌드해도 되도록 둘 다 두고, 한쪽은 재정의가 아니므로 @Override 를 붙이지 않는다.
     protected void postLoadProgramFixups(List<Loaded<Program>> loaded, Project project, List<Option> options,
             MessageLog log, TaskMonitor monitor) throws CancelledException, IOException {
         for (Loaded<Program> x : loaded) HermesImporter.skipAnalysisPrompt(x.getDomainObject());
+    }
+
+    protected void postLoadProgramFixups(List<Loaded<Program>> loaded, Project project, LoadSpec loadSpec,
+            List<Option> options, MessageLog log, TaskMonitor monitor) throws CancelledException, IOException {
+        postLoadProgramFixups(loaded, project, options, log, monitor);
     }
 }

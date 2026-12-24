@@ -129,11 +129,7 @@ final class HermesImporter {
 
     /** 처음 열 때 자동 분석을 할지 묻지 않게 한다. */
     static void skipAnalysisPrompt(Program program) {
-        int id = program.startTransaction("Hermes");
-        try {
-            GhidraProgramUtilities.markProgramNotToAskToAnalyze(program);
-        } finally {
-            program.endTransaction(id, true);
-        }
+        // endTransaction 은 11.3.2 에서 반환형이 바뀌어, 직접 부르면 11.3 에서 이 확장이 열리지 않는다
+        program.withTransaction("Hermes", () -> GhidraProgramUtilities.markProgramNotToAskToAnalyze(program));
     }
 }

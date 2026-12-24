@@ -22,18 +22,22 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m unittest tests/test_convert.py -v
 
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      ghidra: ${{ steps.read.outputs.ghidra }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: echo "ghidra=$(jq -c . extension/ghidra-versions.json)" >> "$GITHUB_OUTPUT"
+
   ghidra:
+    needs: versions
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - version: "11.3.2"
-            date: "20250415"
-            sha256: 99d45035bdcc3d6627e7b1232b7b379905a9fad76c772c920602e2b5d8b2dac2
-          - version: "12.1.4"
-            date: "20260921"
-            sha256: ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db
+        include: ${{ fromJSON(needs.versions.outputs.ghidra) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -42,7 +46,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: ${{ matrix.java }}
       - name: Download Ghidra
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/ghidra.zip" \

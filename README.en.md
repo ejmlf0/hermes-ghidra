@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)
-![Ghidra 11.x | 12.x](https://img.shields.io/badge/Ghidra-11.x%20%7C%2012.x-red.svg)
+![Ghidra 11.2–12.2](https://img.shields.io/badge/Ghidra-11.2%E2%80%9312.2-red.svg)
 ![HBC v51–v99](https://img.shields.io/badge/HBC-v51%E2%80%93v99-informational.svg)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 
@@ -34,7 +34,7 @@ A toolchain for analyzing React Native **Hermes bytecode (HBC)** in Ghidra.
 
 ### Open directly with the extension (recommended)
 
-1. Download the zip for the **same version** of Ghidra from [Releases](https://github.com/ejmlf0/hermes-ghidra/releases), or build it: `gradle -p extension -PGHIDRA_INSTALL_DIR=<GHIDRA_HOME>` (needs Gradle, JDK 21 and Python 3; the result is in `extension/dist`).
+1. Download the zip for the **same version** of Ghidra from [Releases](https://github.com/ejmlf0/hermes-ghidra/releases). There is one for the last patch of each release line since 11.2; it also works on the other patches of that line (12.1.4 zip on 12.1.2: choose `Install Anyway`). Or build it: `gradle -p extension -PGHIDRA_INSTALL_DIR=<GHIDRA_HOME>` (needs Gradle, the JDK your Ghidra requires and Python 3; the result is in `extension/dist`).
 2. In the Ghidra project window choose **File → Install Extensions** → `+` → the zip, then restart Ghidra.
 3. Open `index.android.bundle` with **File → Import File**. The format is detected as `React Native Hermes Bytecode`; just press OK.
 
@@ -151,7 +151,7 @@ docs/                                   example, usage guide, troubleshooting, s
 ## Requirements
 
 - For the converter: Python 3.8+ (no extra packages). The extension does not need Python
-- Ghidra 11.x or 12.x with JDK 21 (tested on Ghidra 11.3.2 and 12.1.4)
+- Ghidra 11.2 or later with the JDK it requires (21 up to 12.1, 25 for 12.2). Tested on 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2
 
 ## How it works and limitations
 
@@ -219,7 +219,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 <details>
 <summary>Details</summary>
 
-- The extension's analysis gives the same results as the Python converter on the 71 test bundles, 4 React Native 0.76 app bundles, the 15 open-source app bundles above and 150 damaged bundles. Programs opened by the extension from the test bundles match those built by the importer (Ghidra 11.3.2 and 12.1.4).
+- The extension's analysis gives the same results as the Python converter on the 71 test bundles, 4 React Native 0.76 app bundles, 4 of the open-source app bundles above and 90 damaged bundles (1.13.0; 1.12.1 was checked on all 15). Programs opened by the extension from the test bundles match those built by the importer (Ghidra 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2).
 - slaspecs for all 31 versions pass the sleigh compilers of Ghidra 11.3.2 and 12.1.4.
 - The regression tests decompile bundles of 11 versions (v59–v99) in both Ghidra versions and check the contents.
 - `examples/demo_app.js` and `examples/sample.js`, compiled with hermesc (hermes-compiler 0.17.0, HBC v96), checked in the GUI and headless:
