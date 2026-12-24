@@ -17,7 +17,7 @@ Authorization: Bearer demo-token
 {"to":"jiwoo","amount":50000}
 ```
 
-화면과 결과는 Ghidra 12.1.4와 확장 1.12.1에서 얻었습니다. Ghidra 화면을 하나씩 익히고 싶다면 더 작은 앱을 다루는 [예제](EXAMPLE.md)를 먼저 보세요.
+화면과 결과는 Ghidra 12.1.4와 확장 1.13.0에서 얻었습니다. Ghidra 화면을 하나씩 익히고 싶다면 더 작은 앱을 다루는 [예제](EXAMPLE.md)를 먼저 보세요.
 
 ## 1. 준비
 
@@ -54,14 +54,14 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
 ```
 [+] 디스어셈블: 성공=4557 실패=0
 ...
-[+] 먼저 볼 것: 키·비밀값 1, URL 2, 경로 3, 루팅·후킹 탐지 3, 인증서 고정 1 (Bookmarks 창의 Hermes Findings)
+[+] 먼저 볼 것: 키·비밀값 1, URL 2, 경로 3, 루팅·후킹 탐지 5, 인증서 고정 1 (Bookmarks 창의 Hermes Findings)
 ```
 
 프로젝트 창에서 `index.android.bundle`을 더블클릭해 CodeBrowser로 엽니다.
 
 ## 3. 먼저 볼 것부터 보기
 
-**Window → Bookmarks**를 열고 Filter에 `Findings`를 넣으면 함수 4,557개가 8줄로 줄어듭니다. 줄을 누르면 그 함수로 이동합니다. Description 칸을 두 번 누르면 이동하지 않고 내용이 편집되니 다른 칸을 누르세요.
+**Window → Bookmarks**를 열고 Filter에 `Findings`를 넣으면 함수 4,557개가 10줄로 줄어듭니다. 줄을 누르면 그 함수로 이동합니다. Description 칸을 두 번 누르면 이동하지 않고 내용이 편집되니 다른 칸을 누르세요.
 
 ![Findings로 거른 북마크](images/17_walkthrough_findings.png)
 
@@ -70,7 +70,7 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
 | `DEMO-SIGNING-SECRET-NOT-REAL-0001` | 비밀값 후보. 함수 위 주석을 보면 속성 이름이 `signingSecret` |
 | `https://api.shop.example.com/v1`, `http://staging.shop.example.com:8080` | 운영 서버와 스테이징 서버 주소. 스테이징은 평문 HTTP |
 | `/auth/login`, `/transfer` | 요청을 보내는 함수 |
-| `isRooted`, `/system/xbin/su`, `/data/adb/magisk` 등 | 루팅 탐지 |
+| `isRooted`, `/system/xbin/su`, `/data/adb/magisk` 등 | 루팅 탐지. `isRooted_generator`와 `isRooted_body`는 같은 `async` 함수의 조각(7장) |
 | `sha256/AAAA...` | 인증서 고정 값 후보 |
 
 서명 키로 보이는 값은 찾았습니다. 하지만 키만으로는 부족합니다. **무엇을 어떤 순서로** 이어 붙여 서명하는지도 알아야 합니다.
@@ -83,7 +83,7 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
 
 1. Bookmarks에서 `/transfer` 줄을 누릅니다. **Decompile** 창에 `/* module_480.api.post */`라는 주석이 있습니다. 요청은 모듈 480이 내보낸 `api`의 `post`가 보낸다는 뜻입니다.
 2. `G`를 누르고 `F4542_module_480`을 입력해 그 모듈로 갑니다. 함수 번호는 북마크 Filter에 `module_480`을 넣어 찾을 수 있습니다. 주석의 `requires`에는 서명 키가 든 모듈 481도 있습니다.
-3. 모듈 안의 함수는 보통 모듈 함수 바로 뒤 번호를 씁니다. 다음 모듈이 `F4550`이니 `F4543`부터 `F4549`까지가 이 모듈입니다. **Window → Functions**의 Filter에 `F454`를 넣으면 `F4545_setToken`, `F4546_sign`이 보입니다.
+3. 모듈 안의 함수는 보통 모듈 함수 바로 뒤 번호를 씁니다. 다음 모듈이 `F4550`이니 `F4543`부터 `F4549`까지가 이 모듈입니다. **Window → Functions**의 Filter에 `F454`를 넣으면 `F4545_setToken`, `F4546_sign`, `F4548_post_body`가 보입니다.
 4. `F4546_sign`을 누릅니다.
 
 **Decompile** 창에는 이렇게 나옵니다.
@@ -96,7 +96,7 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
   PutOwnByIndex(uVar3,uVar1,0);
   ...                                   // LoadParam(2), (3), (4)도 1, 2, 3번 칸에
   uVar2 = GetById(uVar3,s_join);
-  uVar1 = String(s__n);
+  uVar1 = String(s_\n);
                     /* ?.join */
   uVar4 = Call2(uVar2,uVar3,uVar1);
   ...
@@ -110,14 +110,14 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
 위에서부터 읽습니다.
 
 1. 인자 4개를 배열에 차례로 넣습니다.
-2. 줄바꿈으로 이어 붙입니다. `s__n`은 `\n`입니다. 라벨에 쓸 수 없는 글자가 `_`로 바뀐 것이고, 함수 위 주석의 `strings:`에서 실제 값을 볼 수 있습니다.
+2. 줄바꿈으로 이어 붙입니다. `s_\n`이 줄바꿈 문자열입니다. 파일로 저장한 의사 코드에는 `s__n`으로 나옵니다. 라벨에 쓸 수 없는 글자가 `_`로 바뀌기 때문이고, 실제 값은 함수 위 주석의 `strings:`에서 볼 수 있습니다.
 3. 네이티브 모듈 `ShopCrypto.hmacSha256`에 `config.signingSecret`과 이어 붙인 문자열을 넘깁니다. 호출 이름은 바로 위 주석에 있습니다.
 
 정리하면 `HMAC-SHA256(signingSecret, 인자1 \n 인자2 \n 인자3 \n 인자4)`입니다. 이제 인자 4개가 무엇인지 알아야 합니다.
 
 ## 5. 서명에 들어가는 값 확인하기
 
-`sign`을 부르는 쪽을 봅니다. 같은 모듈의 `F4548`에 `X-Signature`를 붙여 요청을 보내는 코드가 있습니다.
+`sign`을 부르는 쪽을 봅니다. **Listing** 창에서 `F4546_sign` 라벨을 누르고 `Ctrl+Shift+F`를 누르면 참조가 2개 나옵니다. `COMPUTED_CALL`이 호출하는 곳이고, 누르면 `F4548_post_body`로 이동합니다. `X-Signature`를 붙여 요청을 보내는 함수입니다.
 
 > **문자열로 찾을 때:** 이름을 모르면 `HermesExportDecomp.java`로 전체 의사 코드를 저장해 `s_X_Signature`나 `s_signingSecret`을 검색하는 것이 확실합니다. Ghidra의 Defined Strings에는 다른 문자열과 저장 공간을 함께 쓰는 문자열이 나오지 않습니다. 이 번들의 `signingSecret`도 그렇습니다.
 
@@ -132,7 +132,7 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
   uVar5 = Call2(uVar5,uVar8,uVar2);
   uVar2 = GetById(uVar10,s_sign);
   uVar8 = String(s_POST);
-                    /* ?.sign */
+                    /* -> F4546_sign */
   uVar2 = Call(uVar2,uVar10,uVar8,uVar4,uVar9,uVar5);
 ```
 
@@ -168,11 +168,11 @@ print(sign("POST", "/transfer", "1798092600000", '{"to":"jiwoo","amount":50000}'
 
 ## 7. 남은 두 가지 확인하기
 
-**이체 한도.** `/transfer`를 쓰는 함수(`F4555`)는 요청을 보내기 전에 `F4552_validateAmount`를 부릅니다. 이 함수는 금액을 비교해 `LIMIT_EXCEEDED`를 돌려줄 뿐, 서버에 묻지 않습니다. 비교하는 한도는 바깥 변수에 있어, 모듈 함수 `F4551_module_482`에서 값 `1000000`을 볼 수 있습니다. 서버도 한도를 검사하는지는 번들만으로 알 수 없습니다. 허가받은 환경에서 한도를 넘는 금액에 올바른 서명을 붙여 보내 봐야 합니다.
+**이체 한도.** `/transfer`를 쓰는 함수(`F4555_transfer_body`)는 요청을 보내기 전에 `F4552_validateAmount`를 부릅니다. 이 함수는 금액을 비교해 `LIMIT_EXCEEDED`를 돌려줄 뿐, 서버에 묻지 않습니다. 비교하는 한도는 바깥 변수에 있어, 모듈 함수 `F4551_module_482`에서 값 `1000000`을 볼 수 있습니다. 서버도 한도를 검사하는지는 번들만으로 알 수 없습니다. 허가받은 환경에서 한도를 넘는 금액에 올바른 서명을 붙여 보내 봐야 합니다.
 
-**루팅 탐지.** `isRooted`의 실제 코드는 `F89`입니다. 경로 3개를 `NativeModules.FileCheck.exists`로 하나씩 확인합니다. 결과를 앱 안에서만 쓰므로, 후킹으로 `false`를 돌려주면 우회됩니다.
+**루팅 탐지.** `isRooted`의 실제 코드는 `F89_isRooted_body`입니다. 경로 3개를 `NativeModules.FileCheck.exists`로 하나씩 확인합니다. 결과를 앱 안에서만 쓰므로, 후킹으로 `false`를 돌려주면 우회됩니다.
 
-> **`async` 함수 읽기:** `F86_isRooted`를 열면 본문이 없습니다. Babel이 `async` 함수를 여러 조각으로 나누기 때문입니다. `CreateGenerator(…, fn_F89…)`처럼 만드는 함수를 따라가면 실제 본문이 나옵니다. 본문에서 `SaveGenerator()`가 나오는 곳이 원래 코드의 `await`입니다.
+> **`async` 함수 읽기:** `F86_isRooted`를 열면 본문이 없습니다. Babel이 `async` 함수를 여러 조각으로 나누기 때문입니다. 이름이 `_body`로 끝나는 함수가 실제 본문이고, `_generator`로 끝나는 함수는 본문을 만들기만 합니다. 본문에서 `SaveGenerator()`가 나오는 곳이 원래 코드의 `await`입니다.
 
 ## 8. 보고서로 정리하기
 
@@ -181,7 +181,7 @@ print(sign("POST", "/transfer", "1798092600000", '{"to":"jiwoo","amount":50000}'
 | 요청 서명 키가 앱에 들어 있음 | `F4550_module_481`의 `signingSecret`, 6장에서 서명 재현 | 앱에 공통 비밀키를 두지 않음. 필요하면 로그인할 때 사용자별 키를 발급하고 기기 키 저장소에 보관 |
 | 이체 한도를 앱에서 검사 | `F4552_validateAmount` | 서버에서 한도 검사. 서버 확인 전에는 "추가 확인 필요"로 표시 |
 | 스테이징 주소가 운영 앱에 남아 있음 | `F4550_module_481`의 `stagingUrl` | 배포 빌드에서 제거, 외부 접속 차단 |
-| 루팅 탐지가 앱 안에서만 판정됨 | `F89` | 단독 방어로 보지 않고 서버 쪽 검증과 함께 사용 |
+| 루팅 탐지가 앱 안에서만 판정됨 | `F89_isRooted_body` | 단독 방어로 보지 않고 서버 쪽 검증과 함께 사용 |
 
 서명은 요청이 중간에 바뀌는 것을 막을 수 있지만, 키가 앱에 있으면 앱을 가진 누구나 서명을 만들 수 있습니다.
 
