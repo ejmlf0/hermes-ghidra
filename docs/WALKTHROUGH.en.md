@@ -70,7 +70,7 @@ Open **Window → Bookmarks** and type `Findings` in the filter. The 4,557 funct
 | `DEMO-SIGNING-SECRET-NOT-REAL-0001` (`키·비밀값`, key or secret) | A secret candidate. The comment above the function shows that the property is named `signingSecret` |
 | `https://api.shop.example.com/v1`, `http://staging.shop.example.com:8080` | Production and staging servers. Staging uses plain HTTP |
 | `/auth/login`, `/transfer` (`경로`, path) | The functions that send requests |
-| `isRooted`, `/system/xbin/su`, `/data/adb/magisk` and others (`루팅·후킹 탐지`, root or hook detection) | Root detection |
+| `isRooted`, `/system/xbin/su` and others (`루팅·후킹 탐지`, root or hook detection) | Root detection. `/data/adb/magisk`, used by the same code, is listed under `경로` (path) |
 | `sha256/AAAA...` (`인증서 고정`, certificate pinning) | A pin candidate |
 
 You have what looks like the signing key, but the key alone is not enough. You also need to know **which values are signed, and in what order**.

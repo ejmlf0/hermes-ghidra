@@ -70,7 +70,7 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
 | `DEMO-SIGNING-SECRET-NOT-REAL-0001` | 비밀값 후보. 함수 위 주석을 보면 속성 이름이 `signingSecret` |
 | `https://api.shop.example.com/v1`, `http://staging.shop.example.com:8080` | 운영 서버와 스테이징 서버 주소. 스테이징은 평문 HTTP |
 | `/auth/login`, `/transfer` | 요청을 보내는 함수 |
-| `isRooted`, `/system/xbin/su`, `/data/adb/magisk` 등 | 루팅 탐지 |
+| `isRooted`, `/system/xbin/su` 등 | 루팅 탐지. 같은 코드가 쓰는 `/data/adb/magisk`는 `경로`로 나옵니다 |
 | `sha256/AAAA...` | 인증서 고정 값 후보 |
 
 서명 키로 보이는 값은 찾았습니다. 하지만 키만으로는 부족합니다. **무엇을 어떤 순서로** 이어 붙여 서명하는지도 알아야 합니다.
