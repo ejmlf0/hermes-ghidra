@@ -6,6 +6,7 @@ this.메서드()
   1) 어느 함수가 어느 클래스나 객체의 메서드인지 모은다: class, Babel 의 _createClass, C.prototype.이름 = 함수, {이름: 함수}
   2) 화살표 함수의 _this, bind(this), super() 의 결과처럼 this 가 다른 함수로 넘어간 자리를 거슬러 올라간다
   3) 그 클래스, 부모 클래스 순으로 찾고, 자식 클래스에서 다시 정의한 메서드도 더한다
+  4) new C() 로 만든 객체의 메서드는 변수, 모듈, this.이름 에 담긴 것을 따라가 C 와 그 부모에서 찾는다
 클래스와 객체(소유자)는 flow.py 의 대상으로 나타낸다: ("p", 함수 id) 인스턴스, ("f", 함수 id) 클래스 자체, ("o", …) 객체, ("X", 모듈 id)
 
 async 함수
@@ -50,6 +51,8 @@ class Members:
         self.asyncs = {}                # 제너레이터를 만드는 함수 id -> (감싼 함수 id, 오프셋)
         self.outer = {}                 # 제너레이터를 만드는 함수 id -> 겉 함수 id 들
         self.props = {}                 # 제너레이터를 만드는 함수 id -> 감싼 결과를 저장한 속성 이름
+        self.made = set()               # new 로 만든 객체들
+        self.held = {}                  # 소유자 -> {속성 이름: this.이름 = new C() 로 담아 둔 객체들}
         self._cache, self._below = {}, {}
         self._find_tables()
         self._find_fields()
@@ -154,6 +157,10 @@ class Members:
             for child, vals in self.facts[fid].parents:
                 for parent in self._functions(fid, vals):
                     self._extends(child, parent)
+            for off, vals in self.facts[fid].made.items():
+                for c in self._functions(fid, vals):
+                    self.made.add(("o", fid, off))
+                    self._inherit(("o", fid, off), ("p", c))
 
     def _add_table(self, owner, rows):
         for o, key in rows:
@@ -278,6 +285,7 @@ class Members:
 
     # ---- this ----
     def _link(self, fid, source, vals):
+        vals = [v for v in vals if v[0] in ("P", "l", "r")]     # 그 밖의 값은 this 가 아니다
         if vals:
             self.links.setdefault(fid, []).append((source, vals))
 
@@ -346,6 +354,10 @@ class Members:
                 if not any(v[0] in ("P", "l", "r") for v in base):
                     continue
                 fids = self._functions(fid, vals)
+                made = self._made(fid, vals)
+                if made:
+                    for owner in self._this(fid, base) or ({("p", fid)} if ("P", 0) in base else ()):
+                        self.held.setdefault(owner, {}).setdefault(name, set()).update(made)
                 if fids:
                     owners = self._this(fid, base)
                     if not owners and ("P", 0) in base:
@@ -379,6 +391,32 @@ class Members:
                 return found, looked
         return set(), looked
 
+    def _made(self, fid, vals):
+        """값들이 가리키는, new 로 만든 객체들. 따로 저장한 메서드가 없는 객체는 그 클래스로 나타낸다."""
+        out = set()
+        for t in self.flow.reach(fid, vals):
+            if t[0] == "p" or t in self.made and t in self.members:
+                out.add(t)
+            elif t in self.made:
+                out.update(self.parents.get(t, ()))
+        return out if len(out) <= MAX_OWNERS else set()
+
+    def _instances(self, fid, vals):
+        """값들이 가리키는 객체들. 변수나 모듈에 든 것과, this.이름 이나 (new C()).이름 에 담아 둔 것."""
+        out, looked = self._made(fid, vals), 0
+        for v in _ordered(vals):
+            base = self.facts[fid].loads.get(v[1], ()) if v[0] == "g" else ()
+            for owner in self._this(fid, base) or self._made(fid, base):
+                for level in self._levels(owner):
+                    looked += len(level)
+                    if looked > MAX_WALK:
+                        return set()
+                    found = set().union(*(self.held.get(o, {}).get(v[2], ()) for o in level))
+                    if found:
+                        out |= found
+                        break
+        return out if len(out) <= MAX_OWNERS else set()
+
     def _overrides(self, owner, name):
         """자식 클래스에서 다시 정의한 메서드들. MAX_METHODS 를 넘으면 어차피 쓰지 않으므로 그보다 하나 많은 데까지만 모은다."""
         if name not in self._below:         # 이름마다 한 번, 정의한 클래스에서 부모 쪽으로 올라가며 모은다
@@ -393,7 +431,7 @@ class Members:
         return self._below[name].get(owner, set())
 
     def targets(self, fid, vals):
-        """this.이름() 이 부르는 함수 id 의 집합. this 가 아니거나 모르면 빈 집합."""
+        """this.이름() 이나 (new C()).이름() 이 부르는 함수 id 의 집합. 모르면 빈 집합."""
         out, more, looked = set(), set(), 0
         loads = self.facts[fid].loads
         for v in vals:
@@ -402,7 +440,9 @@ class Members:
                 v = next(iter(inner)) if len(inner) == 1 else v
             if v[0] != "g":
                 return set()
-            owners = self._this(fid, loads.get(v[1], ()))
+            base = loads.get(v[1], ())
+            this = self._this(fid, base)
+            owners = this or self._instances(fid, base)
             if not owners:
                 return set()
             for owner in owners:
@@ -411,7 +451,8 @@ class Members:
                 if looked > MAX_WALK:
                     return set()
                 out |= found
-                more |= self._overrides(owner, v[2])
+                if this:                        # new C() 는 C 그 자체라 자식 클래스는 볼 필요가 없다
+                    more |= self._overrides(owner, v[2])
         return out | more if len(out | more) <= MAX_METHODS else out
 
 

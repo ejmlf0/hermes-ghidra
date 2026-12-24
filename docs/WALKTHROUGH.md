@@ -120,7 +120,7 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
 
 `sign`을 부르는 쪽을 봅니다. **Listing** 창에서 `F4546_sign` 라벨을 누르고 `Ctrl+Shift+F`를 누르면 참조가 2개 나옵니다. `COMPUTED_CALL`이 호출하는 곳이고, 누르면 `F4548_post_body`로 이동합니다. `X-Signature`를 붙여 요청을 보내는 함수입니다.
 
-> **문자열로 찾을 때:** 이름을 모르면 `HermesExportDecomp.java`로 전체 의사 코드를 저장해 `s_X_Signature`나 `s_signingSecret`을 검색하는 것이 확실합니다. Ghidra의 Defined Strings에는 다른 문자열과 저장 공간을 함께 쓰는 문자열이 나오지 않습니다. 이 번들의 `signingSecret`도 그렇습니다.
+> **문자열로 찾을 때:** 이름을 모르면 **Window → Defined Strings**에서 `X-Signature`나 `signingSecret`을 찾아 `Ctrl+Shift+F`로 쓰는 곳을 봅니다. 1.13.0까지는 다른 문자열과 저장 공간을 함께 쓰는 문자열이 이 목록에 나오지 않았고, 이 번들의 `signingSecret`도 그랬습니다.
 
 ```c
                     /* Date.now */

@@ -120,7 +120,7 @@ The signature is `HMAC-SHA256(signingSecret, arg1 \n arg2 \n arg3 \n arg4)`. Nex
 
 Look at the caller of `sign`. In the **Listing** window, click the `F4546_sign` label and press `Ctrl+Shift+F`. There are two references. `COMPUTED_CALL` is the call, and clicking it takes you to `F4548_post_body`, which adds `X-Signature` and sends the request.
 
-> **Searching by string:** if you do not know a name, the reliable way is to save all pseudocode with `HermesExportDecomp.java` and search the file for `s_X_Signature` or `s_signingSecret`. Ghidra's Defined Strings window does not list strings that share storage with another string, and `signingSecret` in this bundle is one of them.
+> **Searching by string:** if you do not know a name, find `X-Signature` or `signingSecret` in **Window → Defined Strings** and press `Ctrl+Shift+F` to see where it is used. Up to 1.13.0 this window did not list strings that share storage with another string, and `signingSecret` in this bundle was one of them.
 
 ```c
                     /* Date.now */

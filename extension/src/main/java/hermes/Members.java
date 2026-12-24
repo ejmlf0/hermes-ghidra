@@ -47,6 +47,8 @@ final class Members {
     private final Map<String, List<Tup>> definers = new HashMap<>();            // 메서드 이름 -> 그 이름을 정의한 소유자들
     private final Map<String, Map<Tup, Set<Long>>> below = new HashMap<>();     // 메서드 이름 -> {클래스: 자식에서 다시 정의한 메서드들}
     private final Set<Tup> tables = new HashSet<>();
+    private final Set<Tup> made = new HashSet<>();                  // new 로 만든 객체들
+    private final Map<Tup, Map<String, Set<Tup>>> held = new HashMap<>();   // 소유자 -> {속성 이름: this.이름 = new C() 로 담아 둔 객체들}
     private final Map<Long, List<Link>> links = new HashMap<>();
     private final Map<Long, Long> bodies = new LinkedHashMap<>();   // 본문 함수 id -> 제너레이터를 만드는 함수 id
     private final Map<Long, Site> asyncs = new HashMap<>();         // 제너레이터를 만드는 함수 id -> 감싼 자리
@@ -166,6 +168,12 @@ final class Members {
             for (Facts.Parent p : facts.get(fid).parents) {
                 for (long parent : functions(fid, p.vals())) extend(p.function(), parent);
             }
+            facts.get(fid).made.forEach((off, vals) -> {
+                for (long c : functions(fid, vals)) {
+                    made.add(Tup.of("o", fid, off));
+                    inherit(Tup.of("o", fid, off), Tup.of("p", c));
+                }
+            });
         }
     }
 
@@ -370,7 +378,9 @@ final class Members {
     // ---- this ----
     /** 함수 fid 의 this 는 source 안의 값 vals 다. */
     private void link(long fid, long source, Set<Tup> vals) {
-        if (!vals.isEmpty()) links.computeIfAbsent(fid, k -> new ArrayList<>()).add(new Link(source, vals));
+        Set<Tup> kept = new HashSet<>();                        // 그 밖의 값은 this 가 아니다
+        for (Tup v : vals) if (v.is("P") || v.is("l") || v.is("r")) kept.add(v);
+        if (!kept.isEmpty()) links.computeIfAbsent(fid, k -> new ArrayList<>()).add(new Link(source, kept));
     }
 
     private void findLinks() {
@@ -457,6 +467,14 @@ final class Members {
             for (Facts.Store s : stores) {
                 if (s.base().stream().noneMatch(v -> v.is("P") || v.is("l") || v.is("r"))) continue;
                 List<Long> fids = functions(fid, s.vals());
+                Set<Tup> objects = instancesOf(fid, s.vals());
+                if (!objects.isEmpty()) {
+                    Set<Tup> holders = self(fid, s.base());
+                    if (holders.isEmpty() && s.base().contains(Facts.SELF)) holders = Set.of(Tup.of("p", fid));
+                    for (Tup o : holders) {
+                        held.computeIfAbsent(o, k -> new HashMap<>()).computeIfAbsent(s.name(), k -> new HashSet<>()).addAll(objects);
+                    }
+                }
                 if (fids.isEmpty()) continue;
                 Set<Tup> to = self(fid, s.base());
                 if (to.isEmpty() && s.base().contains(Facts.SELF)) to = Set.of(Tup.of("p", fid));
@@ -499,6 +517,36 @@ final class Members {
         return looked;
     }
 
+    /** 값들이 가리키는, new 로 만든 객체들. 따로 저장한 메서드가 없는 객체는 그 클래스로 나타낸다. */
+    private Set<Tup> instancesOf(long fid, Set<Tup> vals) {
+        Set<Tup> out = new HashSet<>();
+        for (Tup t : flow.reach(fid, vals)) {
+            if (t.is("p") || made.contains(t) && members.containsKey(t)) out.add(t);
+            else if (made.contains(t)) out.addAll(parents.getOrDefault(t, List.of()));
+        }
+        return out.size() <= MAX_OWNERS ? out : Set.of();
+    }
+
+    /** 값들이 가리키는 객체들. 변수나 모듈에 든 것과, this.이름 이나 (new C()).이름 에 담아 둔 것. */
+    private Set<Tup> instances(long fid, Set<Tup> vals) {
+        Set<Tup> out = new HashSet<>(instancesOf(fid, vals));
+        int looked = 0;
+        for (Tup v : vals) {
+            if (!v.is("g")) continue;
+            Set<Tup> base = loaded(fid, v), holders = self(fid, base);
+            for (Tup owner : holders.isEmpty() ? instancesOf(fid, base) : holders) {
+                Set<Tup> seen = new HashSet<>(Set.of(owner)), found = new HashSet<>();
+                for (List<Tup> level = List.of(owner); !level.isEmpty() && found.isEmpty(); level = above(level, seen)) {
+                    looked += level.size();
+                    if (looked > MAX_WALK) return Set.of();
+                    for (Tup o : level) found.addAll(held.getOrDefault(o, Map.of()).getOrDefault(v.str(2), Set.of()));
+                }
+                out.addAll(found);
+            }
+        }
+        return out.size() <= MAX_OWNERS ? out : Set.of();
+    }
+
     /** 자식 클래스에서 다시 정의한 메서드들. MAX_METHODS 를 넘으면 어차피 쓰지 않으므로 그보다 하나 많은 데까지만 모은다. */
     private Set<Long> overrides(Tup owner, String name) {
         return below.computeIfAbsent(name, k -> {           // 이름마다 한 번, 정의한 클래스에서 부모 쪽으로 올라가며 모은다
@@ -516,7 +564,7 @@ final class Members {
         }).getOrDefault(owner, Set.of());
     }
 
-    /** this.이름() 이 부르는 함수 id 의 집합. this 가 아니거나 모르면 빈 집합. */
+    /** this.이름() 이나 (new C()).이름() 이 부르는 함수 id 의 집합. 모르면 빈 집합. */
     Set<Long> targets(long fid, Set<Tup> vals) {
         Set<Long> out = new TreeSet<>(), all = new TreeSet<>();
         int looked = 0;
@@ -527,12 +575,14 @@ final class Members {
                 if (inner.size() == 1) v = inner.iterator().next();
             }
             if (!v.is("g")) return Set.of();
-            Set<Tup> to = self(fid, loaded(fid, v));
+            Set<Tup> base = loaded(fid, v), to = self(fid, base);
+            boolean isThis = !to.isEmpty();
+            if (!isThis) to = instances(fid, base);
             if (to.isEmpty()) return Set.of();
             for (Tup owner : to) {
                 looked += lookup(owner, v.str(2), out);
                 if (looked > MAX_WALK) return Set.of();
-                all.addAll(overrides(owner, v.str(2)));
+                if (isThis) all.addAll(overrides(owner, v.str(2)));     // new C() 는 C 그 자체라 자식 클래스는 볼 필요가 없다
             }
         }
         all.addAll(out);

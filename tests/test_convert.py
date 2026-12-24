@@ -239,6 +239,17 @@ class Xref(unittest.TestCase):
                     "whole_start": {"whole_run"}, "table_start": {"table_run"}, "get size": {"table_run"}}.items():
                 self.assertEqual(got.get(caller), targets, caller)
 
+    def test_new_methods(self):
+        """new C() 로 만든 객체의 메서드 호출이 이름이 같은 다른 클래스가 아니라 C 와 그 부모의 메서드로 이어진다."""
+        for meta, _ in self.each("probe_new_v*.hbc"):
+            got = self.linked(meta)
+            self.assertNotIn("use_unknown", got)
+            for caller, target in {
+                    "client_send": "logger_write", "use_direct": "client_send", "use_shared": "client_close",
+                    "use_field": "logger_write", "use_made": "socket_send", "use_parent": "socket_send",
+                    "use_child": "secure_close", "use_base": "socket_close", "use_own": "own_send"}.items():
+                self.assertEqual(got.get(caller, set()) - {"Client", "Socket", "Secure", "make"}, {target}, caller)
+
     def test_limits(self):
         """클래스 수천 개가 엮인 번들에서 느려지지 않게 둔 한도. 안쪽은 이어지고, 넘으면 모르는 것으로 둔다."""
         for meta, _ in self.each("probe_many_v*.hbc"):

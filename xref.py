@@ -15,7 +15,7 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
     ("g", 오프셋, 이름)         그 명령이 속성에서 꺼낸 값
     ("i", 오프셋, 번호)         그 명령이 배열에서 꺼낸 값
     ("r", 오프셋)               그 명령이 부른 함수의 결과
-    ("o", 오프셋) ("a", 오프셋) 그 명령이 만든 객체, 배열
+    ("o", 오프셋) ("a", 오프셋) 그 명령이 만든 객체 (new 로 만든 것도), 배열
     ("P", 번호)                 이 함수가 받은 인자 (0 = this. 생성자 안에서 만들어진 this 도)
     ("p", 함수 id)              그 클래스의 prototype
     ("N",) ("Np",)              new.target 과 그 prototype
@@ -79,7 +79,7 @@ def is_call(name):
 class _Facts:
     """한 함수에서 모은 사실."""
     __slots__ = ("created", "envs", "slot_stores", "stores", "getters", "setters", "calls", "loads", "results", "objects", "arrays",
-                 "returns", "es_module", "elements", "parents", "generators")
+                 "returns", "es_module", "elements", "parents", "generators", "made")
 
     def __init__(self):
         self.created = []           # (함수 id, 환경 값들)
@@ -97,6 +97,7 @@ class _Facts:
         self.es_module = False      # __esModule 을 정의하는가
         self.elements = []          # (배열 값들, 원소 값들)
         self.parents = []           # (클래스 함수 id, 부모 클래스 값들)  class A extends B
+        self.made = {}              # 오프셋 -> 거기서 new 로 만든 객체의 클래스 값들
         self.generators = []        # 이 함수가 CreateGenerator 로 만드는 본문 함수 id 들
 
 
@@ -145,8 +146,13 @@ def _step(ins, state, hf, this_reg, facts):
         new = THIS
     elif name == "CoerceThisNS":
         new = get(regs[1], EMPTY)
-    elif name == "SelectObject":                # super() 가 돌려준 값과 this 가운데 하나
-        new = get(regs[1], EMPTY) & THIS
+    elif name in ("CreateThis", "CreateThisForNew"):
+        new = frozenset([("o", ins.offset)])
+        if facts:
+            facts.objects[ins.offset] = {}
+            facts.made[ins.offset] = get(regs[2 if name == "CreateThis" else 1], EMPTY)
+    elif name == "SelectObject":                # super() 나 생성자가 돌려준 값과 this 가운데 하나
+        new = frozenset(v for v in get(regs[1], EMPTY) if v == ("P", 0) or v[0] == "o")
     elif name == "GetNewTarget":
         new = frozenset([("N",)])
     elif name == "NewObjectWithParent" and ("Np",) in get(regs[1], EMPTY):
@@ -174,6 +180,8 @@ def _step(ins, state, hf, this_reg, facts):
             lit = hf.literal(ins)
             facts.objects[ins.offset] = {strings[k[1]] if k[0] == "s" and k[1] < len(strings) else k: v
                                          for k, v in lit[1]} if lit else {}
+            if name == "NewObjectWithParent":   # 최신 Hermes 는 생성자를 펼치면 new C() 를 이렇게 만든다
+                facts.made[ins.offset] = _classes(get(regs[1], EMPTY), facts.loads)
     elif name.startswith("NewArray"):
         new = frozenset([("a", ins.offset)])
         if facts:
@@ -255,6 +263,12 @@ def _load(base, prop, offset):
         if builtin:
             return frozenset([("b", "%s.%s" % (min(builtin), prop))])
     return frozenset([("g", offset, prop)])
+
+
+def _classes(vals, loads):
+    """prototype 값들의 클래스 값들. C.prototype -> C"""
+    out = {("f", v[1]) for v in vals if v[0] == "p"}
+    return frozenset(out.union(*(loads.get(v[1], EMPTY) for v in vals if v[0] == "g" and v[2] == "prototype")))
 
 
 def _merge(dst, src):
