@@ -46,6 +46,7 @@ final class Flow {
     private final Set<Long> esModules = new HashSet<>(), registries = new HashSet<>(), interop = new HashSet<>();
     /** 함수 id -> {그 자리에서 바로 부른 함수 id, 오프셋}  (function (x) {...})(y) */
     private final Map<Long, List<long[]>> callsOf = new HashMap<>();
+    private final Set<Long> once = new HashSet<>();
     private final Map<Tup, Set<Object>> written = new HashMap<>();  // 대상 -> 저장된 속성 이름들
     final Set<Long> reexports = new TreeSet<>();                    // export * from 이 있는 모듈 id
     final Map<Tup, Set<Tup>> targets = new LinkedHashMap<>();       // 노드 -> 대상들 (넣은 순서를 지킨다)
@@ -153,6 +154,7 @@ final class Flow {
                 }
             });
         }
+        findOnce();
         facts.forEach((fid, f) -> { if (isInterop(f)) interop.add(fid); });
         for (long fid : new TreeSet<>(facts.keySet())) {
             Facts f = facts.get(fid);
@@ -311,32 +313,61 @@ final class Flow {
         return field(holder, name);
     }
 
-    /** 부르는 쪽이 준 인자인가. 모듈 함수의 인자는 하나로 정해져 있어 뺀다. */
-    private boolean given(long fid, Tup v) { return v.is("P") && v.num(1) > 0 && !moduleIds.containsKey(fid); }
+    /** 만든 자리에서 한 번 부르고 다른 데로 넘기지 않는 함수들. (function (부모) {...})(Base) 의 인자는 하나로 정해져 있다. */
+    private void findOnce() {
+        Set<Long> passed = new HashSet<>();
+        Consumer<Set<Tup>> pass = vals -> { for (Tup v : vals) if (v.is("f")) passed.add(v.num(1)); };
+        for (Facts f : facts.values()) {
+            f.slotStores.forEach(x -> pass.accept(x.vals()));
+            f.stores.forEach(x -> pass.accept(x.vals()));
+            f.getters.forEach(x -> pass.accept(x.vals()));
+            f.setters.forEach(x -> pass.accept(x.vals()));
+            f.elements.forEach(x -> pass.accept(x.vals()));
+            f.results.values().forEach(r -> r.args().forEach(pass));
+            pass.accept(f.returns);
+        }
+        callsOf.forEach((fid, calls) -> { if (calls.size() == 1 && !passed.contains(fid)) once.add(fid); });
+    }
+
+    /** 부르는 쪽이 준 인자에서 온 값이라 부를 때마다 다른가. */
+    private boolean varies(long fid, Tup v) {
+        List<Tup> todo = new ArrayList<>(List.of(Tup.of(fid, v)));
+        Set<Tup> found = new HashSet<>(todo);
+        while (!todo.isEmpty()) {
+            Tup at = todo.remove(todo.size() - 1), x = at.tup(1);
+            long f = at.num(0);
+            Collection<Tup> after = new ArrayList<>();
+            if (x.is("P") && x.num(1) > 0 && !moduleIds.containsKey(f)) {
+                if (!once.contains(f)) return true;
+                long[] call = callsOf.get(f).get(0);
+                List<Set<Tup>> args = facts.get(call[0]).results.get(call[1]).args();
+                if (x.num(1) < args.size()) for (Tup y : args.get((int) x.num(1))) after.add(Tup.of(call[0], y));
+            } else if (x.is("g")) {
+                for (Tup y : facts.get(f).loads.getOrDefault(x.num(1), Set.of())) after.add(Tup.of(f, y));
+            } else if (x.is("l")) {
+                after = stored(f, x);
+            }
+            for (Tup y : after) if (found.add(y)) todo.add(y);
+            if (found.size() > MAX_TARGETS) return true;
+        }
+        return false;
+    }
 
     /** Object.create(부모) 의 부모가 이 자리에서 정해지는가. 인자로 받은 부모면 부를 때마다 다르다. */
     boolean creates(long fid, long off) {
-        Facts f = facts.get(fid);
-        List<Set<Tup>> args = f.results.get(off).args();
-        if (args.size() < 2) return false;
-        for (Tup v : args.get(1)) {
-            if (given(fid, v)) return false;
-            if (v.is("g") && f.loads.getOrDefault(v.num(1), Set.of()).stream().anyMatch(x -> given(fid, x))) return false;
-        }
-        return true;
+        List<Set<Tup>> args = facts.get(fid).results.get(off).args();
+        return args.size() > 1 && args.get(1).stream().noneMatch(v -> varies(fid, v));
     }
 
-    /** fid 가 돌려주는 값들. 대상도 MAX_TARGETS 개까지만 담으므로 값도 그만큼만 본다. */
-    private List<Tup> returns(long fid) {
-        return results.computeIfAbsent(fid, k -> {
-            List<Tup> all = new ArrayList<>(Tup.ordered(facts.get(fid).returns));
-            return all.size() <= MAX_TARGETS ? all : new ArrayList<>(all.subList(0, MAX_TARGETS));
-        });
+    /** fid 가 돌려주는 값들. MAX_TARGETS 개를 넘으면 모르는 것으로 본다. */
+    private Collection<Tup> returns(long fid) {
+        Set<Tup> all = facts.get(fid).returns;
+        return all.size() > MAX_TARGETS ? List.of() : results.computeIfAbsent(fid, k -> new ArrayList<>(Tup.ordered(all)));
     }
 
     private void store(long fid, Facts.Store s) {
         // 상속 도우미의 자식.prototype = new T() 는 부르는 클래스마다 다른 객체다. 하나로 보면 남의 메서드가 섞인다
-        boolean shared = s.name().equals("prototype") && s.base().stream().anyMatch(b -> given(fid, b));
+        boolean shared = s.name().equals("prototype") && s.base().stream().anyMatch(b -> (b.is("P") || b.is("l")) && varies(fid, b));
         for (Tup b : Tup.ordered(s.base())) {
             on(value(fid, b), t -> {
                 if (!HOLDERS.contains(t.kind())) return;
@@ -576,18 +607,21 @@ final class Flow {
         return text;
     }
 
+    /** 환경 슬롯 값 v 에 저장되는 (저장한 함수 id, 값) 들. */
+    private Set<Tup> stored(long fid, Tup v) {
+        Collection<Tup> sites = res.env(fid, v.tup(1));
+        if (sites.size() == 1) {                    // 수천 개인 슬롯이 있어 복사하지 않는다
+            return res.slots.getOrDefault(Tup.of(sites.iterator().next(), v.at(2)), Set.of());
+        }
+        Set<Tup> out = new HashSet<>();
+        for (Tup site : sites) out.addAll(res.slots.getOrDefault(Tup.of(site, v.at(2)), Set.of()));
+        return out;
+    }
+
     private String describeOne(long fid, Tup v, int depth) {
         Facts f = facts.get(fid);
         String kind = v.kind();
-        Set<Tup> stored = new HashSet<>();          // 환경 슬롯에 저장되는 (저장한 함수 id, 값)
-        if (kind.equals("l")) {
-            Collection<Tup> sites = res.env(fid, v.tup(1));
-            if (sites.size() == 1) {                // 수천 개인 슬롯이 있어 복사하지 않는다
-                stored = res.slots.getOrDefault(Tup.of(sites.iterator().next(), v.at(2)), Set.of());
-            } else {
-                for (Tup site : sites) stored.addAll(res.slots.getOrDefault(Tup.of(site, v.at(2)), Set.of()));
-            }
-        }
+        Set<Tup> stored = kind.equals("l") ? stored(fid, v) : Set.of();
         if (kind.equals("g") || kind.equals("l") || kind.equals("r")) {     // 무엇인지 알면 꺼낸 과정 대신 그 이름을 쓴다
             List<Tup> known = new ArrayList<>(of(fid, v));
             Set<String> natives = new HashSet<>();

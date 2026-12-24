@@ -242,14 +242,14 @@ class Xref(unittest.TestCase):
 
     def test_new_methods(self):
         """new C() 로 만든 객체의 메서드 호출이 이름이 같은 다른 클래스가 아니라 C 와 그 부모의 메서드로 이어진다."""
-        made = {"Client", "Socket", "Secure", "Loud", "Wrap", "make", "Kitten", "Puppy", "Lion", "Wolf"}
+        made = {"Client", "Socket", "Secure", "Loud", "Wrap", "make", "Kitten", "Puppy", "Lion", "Wolf", "Tiger", "Fox"}
         for meta, _ in self.each("probe_new_v*.hbc"):
             got = self.linked(meta)
             self.assertNotIn("use_unknown", got)
             for caller, target in {
                     "use_loud": "printer_write", "use_created": "client_close",
                     "use_kitten": "cat_go", "use_puppy": "puppy_go", "use_lion": "cat_go", "use_wolf": "wolf_go",
-                    "use_direct": "client_send", "use_shared": "client_close",
+                    "use_tiger": "cat_go", "use_fox": "fox_go", "use_direct": "client_send", "use_shared": "client_close",
                     "use_field": "logger_write", "use_made": "socket_send", "use_parent": "socket_send",
                     "use_child": "secure_close", "use_base": "socket_close", "use_own": "own_send"}.items():
                 self.assertEqual(got.get(caller, set()) - made, {target}, caller)

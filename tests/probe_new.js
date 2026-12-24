@@ -60,6 +60,16 @@
   inherit(Wolf, Dog);
   Wolf.prototype.go = function wolf_go() { 'noinline'; return 4; };
 
+  // 한 번만 부르는 함수의 인자는 부모가 하나로 정해져 있다
+  var Tiger = (function (Super) {
+    'noinline';
+    function Tiger() { 'noinline'; this.tiger = 1; }
+    Tiger.prototype = Object.create(Super.prototype);
+    return Tiger;
+  })(Cat);
+  function Fox() { 'noinline'; this.fox = 1; }
+  (function (C) { 'noinline'; C.prototype = { go: function fox_go() { 'noinline'; return 5; } }; })(Fox);
+
   var shared = new Client("a");
   function make() { 'noinline'; return new Socket(); }
   globalThis.probe = [
@@ -78,6 +88,8 @@
     function use_puppy() { return new Puppy().go(); },
     function use_lion() { return new Lion().go(); },
     function use_wolf() { return new Wolf().go(); },
+    function use_tiger() { return new Tiger().go(); },
+    function use_fox() { return new Fox().go(); },
     function use_unknown(s) { return s.close(); },                      // 무엇이 올지 모른다
   ];
 })();

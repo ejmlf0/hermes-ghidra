@@ -91,6 +91,7 @@ class Flow:
                         self.calls_of.setdefault(v[1], []).append((fid, off))
         self.interop = {fid for fid, f in facts.items() if self._is_interop(f)}
         self.targets = {}                       # 노드 -> {대상: None}  (넣은 순서를 지켜 결과가 늘 같다)
+        self.once = self._called_once()
         self._results = {}              # 함수 id -> 돌려주는 값들
         self._next, self._watch, self._queue, self._seen = {}, {}, [], set()
         for fid in sorted(facts):
@@ -236,15 +237,43 @@ class Flow:
         self.written.setdefault(holder, {})[name] = None
         return self._field(holder, name)
 
-    def _given(self, fid, v):
-        """부르는 쪽이 준 인자인가. 모듈 함수의 인자는 하나로 정해져 있어 뺀다."""
-        return v[0] == "P" and v[1] > 0 and fid not in self.module_ids
+    def _called_once(self):
+        """만든 자리에서 한 번 부르고 다른 데로 넘기지 않는 함수들. (function (부모) {...})(Base) 의 인자는 하나로 정해져 있다."""
+        passed = set()
+        for f in self.facts.values():
+            kept = [v for *_, v in f.slot_stores + f.stores + f.getters + f.setters + f.elements]
+            for vals in kept + [a for _, args in f.results.values() for a in args] + [f.returns]:
+                passed.update(v[1] for v in vals if v[0] == "f")
+        return {fid for fid, calls in self.calls_of.items() if len(calls) == 1 and fid not in passed}
+
+    def _varies(self, fid, v):
+        """부르는 쪽이 준 인자에서 온 값이라 부를 때마다 다른가."""
+        todo, seen = [(fid, v)], {(fid, v)}
+        while todo:
+            f, x = todo.pop()
+            after = ()
+            if x[0] == "P" and x[1] > 0 and f not in self.module_ids:
+                if f not in self.once:
+                    return True
+                (caller, off), = self.calls_of[f]
+                args = self.facts[caller].results[off][1]
+                after = [(caller, y) for y in args[x[1]]] if x[1] < len(args) else ()
+            elif x[0] == "g":
+                after = [(f, y) for y in self.facts[f].loads.get(x[1], ())]
+            elif x[0] == "l":
+                after = self._stored(f, x)
+            for y in after:
+                if y not in seen:
+                    seen.add(y)
+                    todo.append(y)
+            if len(seen) > MAX_TARGETS:
+                return True
+        return False
 
     def creates(self, fid, off):
         """Object.create(부모) 의 부모가 이 자리에서 정해지는가. 인자로 받은 부모면 부를 때마다 다르다."""
-        args, loads = self.facts[fid].results[off][1], self.facts[fid].loads
-        return len(args) > 1 and not any(self._given(fid, x) for v in args[1]
-                                         for x in [v, *(loads.get(v[1], ()) if v[0] == "g" else ())])
+        args = self.facts[fid].results[off][1]
+        return len(args) > 1 and not any(self._varies(fid, v) for v in args[1])
 
     def _store(self, fid, base, name, vals):
         def put(t):
@@ -252,7 +281,7 @@ class Flow:
                 self._write(t, name)
                 for v in _ordered(vals):
                     self._edge(self._value(fid, v), self._field(t, name))
-        if name == "prototype" and any(self._given(fid, b) for b in base):
+        if name == "prototype" and any(b[0] in ("P", "l") and self._varies(fid, b) for b in base):
             # 상속 도우미의 자식.prototype = new T() 는 부르는 클래스마다 다른 객체다. 하나로 보면 남의 메서드가 섞인다
             vals = [v for v in vals if v[0] not in ("o", "c", "r")]
         for b in _ordered(base):
@@ -268,9 +297,10 @@ class Flow:
             self._on(self._value(fid, b), put)
 
     def _returns(self, fid):
-        """fid 가 돌려주는 값들. 대상도 MAX_TARGETS 개까지만 담으므로 값도 그만큼만 본다."""
+        """fid 가 돌려주는 값들. MAX_TARGETS 개를 넘으면 모르는 것으로 본다."""
         if fid not in self._results:
-            self._results[fid] = list(_ordered(self.facts[fid].returns))[:MAX_TARGETS]
+            returns = self.facts[fid].returns
+            self._results[fid] = _ordered(returns) if len(returns) <= MAX_TARGETS else ()
         return self._results[fid]
 
     def _returned(self, g, dst):
