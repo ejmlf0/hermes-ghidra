@@ -4,6 +4,7 @@
 """
 import contextlib
 import glob
+import hashlib
 import io
 import json
 import os
@@ -12,15 +13,21 @@ import struct
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
+import zipfile
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import hbc  # noqa: E402
 import findings  # noqa: E402
+import flow  # noqa: E402
+import hbcconvertghidra  # noqa: E402
 import members  # noqa: E402
 import modules  # noqa: E402
+import xref  # noqa: E402
 from hbc import HBCError, HBCFile  # noqa: E402
 
 FIXTURES = sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_v*.hbc")))
@@ -233,6 +240,151 @@ class Xref(unittest.TestCase):
                     "in_arrow": {"base_init"}, "in_bind": {"derived_name"}, "Old": {"old_run"}, "old_run": {"old_name"},
                     "whole_start": {"whole_run"}, "table_start": {"table_run"}, "get size": {"table_run"}}.items():
                 self.assertEqual(got.get(caller), targets, caller)
+
+    def test_new_methods(self):
+        """new C() 로 만든 객체의 메서드 호출이 이름이 같은 다른 클래스가 아니라 C 와 그 부모의 메서드로 이어진다."""
+        made = {"Client", "Socket", "Secure", "Loud", "Wrap", "make", "Kitten", "Puppy", "Lion", "Wolf", "Tiger", "Fox"}
+        for meta, _ in self.each("probe_new_v*.hbc"):
+            got = self.linked(meta)
+            self.assertNotIn("use_unknown", got)
+            for caller, target in {
+                    "use_loud": "printer_write", "use_created": "client_close",
+                    "use_kitten": "cat_go", "use_puppy": "puppy_go", "use_lion": "cat_go", "use_wolf": "wolf_go",
+                    "use_tiger": "cat_go", "use_fox": "fox_go", "use_direct": "client_send", "use_shared": "client_close",
+                    "use_field": "logger_write", "use_made": "socket_send", "use_parent": "socket_send",
+                    "use_child": "secure_close", "use_base": "socket_close", "use_own": "own_send"}.items():
+                self.assertEqual(got.get(caller, set()) - made, {target}, caller)
+            self.assertEqual(got["client_send"], {"logger_write", "printer_write"})     # 자식 클래스는 log 가 다르다
+            self.assertLessEqual({"impl_run"}, got["use_wrap"])                         # 생성자가 다른 객체를 돌려준다
+        for meta, _ in self.each("probe_newclass_v*.hbc"):
+            for name, classes in {"hook": "AZBCQ", "only": "AZ", "write": ["LogA", "LogB"]}.items():
+                same = [f for f in meta["functions"] if f["name"] == name]          # 소스에 나온 순서
+                self.assertEqual(len(same), len(classes))
+                for f, c in zip(same, classes):
+                    f["label"] = c + "." + name
+            got = self.linked(meta)
+            for caller, target in {"q_make": "B.hook", "q_log": "LogA.write", "use_a": "A.hook", "use_b": "B.hook",
+                                   "use_c": "C.hook", "use_only": "A.only"}.items():
+                self.assertEqual(got.get(caller, set()) - {"A", "C"}, {target}, caller)
+
+    def test_limits(self):
+        """클래스 수천 개가 엮인 번들에서 느려지지 않게 둔 한도. 안쪽은 이어지고, 넘으면 모르는 것으로 둔다."""
+        for meta, _ in self.each("probe_many_v*.hbc"):
+            got = self.linked(meta)
+            # 내용이 같은 함수는 컴파일러가 코드를 합치므로 이어진 것을 한데 모아 본다
+            ends = {t for caller, ts in got.items() if caller.endswith("_run") for t in ts if t.endswith("_end")}
+            self.assertEqual(ends, {"few_%s_end" % k for k in ("table", "shared", "chain", "parents", "children")}
+                             | {"many_children_end", "deep_end"})
+
+    def members(self, **links):
+        """번들 없이 관계만 채운 Members."""
+        m = members.Members.__new__(members.Members)
+        m.members, m.held, m.parents, m.owners, m.links, m._cache, m._below = ({} for _ in range(7))
+        m._room, m._definers = members.MAX_BELOW, ({}, {})
+        for name, value in links.items():
+            setattr(m, name, value)
+        return m
+
+    def test_lookup_is_bounded(self):
+        """this.메서드() 하나를 찾는 데 보는 클래스 수가 번들의 클래스 수를 따라 늘지 않는다."""
+        class Counted(dict):
+            seen = 0
+
+            def get(self, *args):
+                self.seen += 1
+                return dict.get(self, *args)
+
+        size = 20 * members.MAX_THIS
+        for shape, parents in {"chain": {i: [i + 1] for i in range(size)}, "wide": {0: list(range(1, size))},
+                               "tree": {i: [2 * i + 1, 2 * i + 2] for i in range(size)}}.items():
+            with self.subTest(shape=shape):
+                m = self.members(members=Counted(), parents=Counted(parents))
+                self.assertEqual(m._lookup(0, "run")[0], set())
+                self.assertLessEqual(m.members.seen + m.parents.seen, 3 * members.MAX_WALK + 3)
+        # 소유자가 여럿이고 저마다 부모가 많은 this
+        owners = [("p", i) for i in range(members.MAX_SHARED)]
+        m = self.members(members=Counted(), owners={0: set(owners)}, facts={0: mock.Mock(loads={8: {("P", 0)}})},
+                         parents={("p", i): [("p", i + 1000)] for i in range(200000)})
+        self.assertEqual(m.targets(0, {("g", 8, "run")}), set())
+        self.assertLessEqual(m.members.seen, 2 * members.MAX_WALK)
+        # this 를 길게 넘겨받는 함수
+        links = Counted({i: [(i + 1, [("P", 0)])] for i in range(size)})
+        self.assertIsNone(self.members(links=links)._trace(0, ("P", 0)))
+        self.assertLessEqual(links.seen, members.MAX_THIS + 1)
+
+    def test_overrides(self):
+        """자식이 아무리 많아도 다시 정의한 메서드를 찾는다."""
+        size = 5000
+        m = self.members(members={size - 1: {"run": {7}}, 0: {"run": {1}}}, parents={i: [0] for i in range(1, size)},
+                         _definers=({"run": [size - 1, 0]}, {}))
+        self.assertEqual(m._overrides(m.members, 0, "run"), {7})
+        self.assertEqual(m._overrides(m.members, size - 1, "run"), set())
+        m = self.members(members={i: {"run": {i}} for i in range(size)}, parents={i: [0] for i in range(1, size)},
+                         _definers=({"run": list(range(size))}, {}))
+        self.assertEqual(len(m._overrides(m.members, 0, "run")), members.MAX_METHODS + 1)
+
+    def test_memory_is_bounded(self):
+        """일부러 만든 번들에서 저장하는 것이 메서드 수와 클래스 수의 곱으로 늘지 않는다."""
+        names = ["m%d" % i for i in range(3 * members.MAX_BELOW // members.MAX_WALK)]
+        depth = members.MAX_WALK - 2            # 긴 상속 사슬 맨 아래에 메서드가 아주 많다
+        m = self.members(members={0: {n: {1} for n in names}}, parents={i: [i + 1] for i in range(depth)},
+                         _definers=({n: [0] for n in names}, {}))
+        found = [m._overrides(m.members, depth, n) for n in names]
+        self.assertEqual((found[0], found[-1]), ({1}, None))
+        self.assertLessEqual(sum(len(b or ()) for b in m._below.values()), members.MAX_BELOW)
+        many = set(range(members.MAX_SHARED + 1))   # 함수 하나를 아주 많은 객체가 함께 쓴다
+        m = self.members(owners={0: many})
+        self.assertEqual(m._this(0, [("P", 0)]), set())
+        self.assertEqual(m._cache, {(0, ("P", 0)): None})
+        table = {}                                  # this.이름 에 함수를 아주 많이 저장한다
+        members._put(table, 0, "run", range(5000))
+        self.assertEqual(len(table[0]["run"]), members.MAX_METHODS + 1)
+        m = self.members(members=table, owners={0: {0}}, _definers=({"run": [0]}, {}),
+                         facts={0: types.SimpleNamespace(loads={4: {("P", 0)}})})
+        self.assertEqual(m.targets(0, [("g", 4, "run")]), set())
+
+    def test_arguments_that_vary(self):
+        """부를 때마다 다른 인자로 만든 객체는 하나로 보지 않는다. 한 번만 부르는 함수의 인자는 하나로 정해져 있다."""
+        def facts(**known):
+            f = xref._Facts()
+            for name, value in known.items():
+                setattr(f, name, value)
+            return f
+
+        def varies(value=("P", 1), slots=(), args=((), (("f", 9),)), **caller):
+            f = flow.Flow.__new__(flow.Flow)
+            f.facts = {1: facts(results={0: ({("f", 2)}, args)}, **caller), 2: facts()}
+            f.module_ids, f.calls_of = {}, {2: [(1, 0)]}
+            f.res = types.SimpleNamespace(env=lambda fid, env: ["here"], slots={("here", 0): set(slots)})
+            f.once = f._called_once()
+            return f._varies(2, value)
+
+        self.assertFalse(varies())
+        self.assertTrue(varies(slot_stores=[(None, 0, {("f", 2)})]))    # 변수에 담아 두면 다른 데서도 부를 수 있다
+        self.assertTrue(varies(built={8: {("f", 2)}}))                  # new 로도 부른다
+        self.assertTrue(varies(args=((), (("f", 8), ("f", 9)))))        # 반복문에서 다른 값으로 부른다
+        slot = ("l", None, 0)
+        self.assertFalse(varies(slot, slots=[(2, ("P", 1))]))
+        self.assertTrue(varies(slot, slots=[(2, ("P", 1))], returns={("f", 2)}))    # 바깥 함수의 인자
+        self.assertTrue(varies(slot, slots=[(1, ("f", i)) for i in range(flow.MAX_TARGETS + 1)]))
+
+    def test_too_many_returns_are_unknown(self):
+        """돌려주는 값이 너무 많으면 일부만 보여 주지 않고 모르는 것으로 둔다."""
+        f = flow.Flow.__new__(flow.Flow)
+        f._results = {}
+        f.facts = {n: types.SimpleNamespace(returns={("o", i) for i in range(n)})
+                   for n in (flow.MAX_TARGETS, flow.MAX_TARGETS + 1)}
+        self.assertEqual([len(f._returns(n)) for n in f.facts], [flow.MAX_TARGETS, 0])
+
+    def test_shared_table_is_not_expanded(self):
+        """메서드 표 하나를 넘겨받는 클래스가 한도를 넘으면 클래스마다 펼치지 않는다."""
+        path, = glob.glob(os.path.join(HERE, "fixtures", "probe_many_v*.hbc"))
+        hf, tables = HBCFile(path), []
+        with mock.patch.object(members.Members, "_add_table", lambda self, owner, rows: tables.append(owner)):
+            with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+                funcs, codes, _ = hbcconvertghidra.from_hbc(hf, os.path.join(d, "out.hasm"))
+                xref.build_refs(hf, funcs, codes)
+        self.assertEqual(len(tables), 3)
 
     def test_this_in_native_classes(self):
         for meta, _ in self.each("probe_native_v*.hbc"):
@@ -448,6 +600,114 @@ class Xref(unittest.TestCase):
         """{__proto__: null, ...} 의 리터럴은 부모 레지스터가 앞에 있어 오퍼랜드 위치가 다르다 (v98 부터)."""
         for meta, _ in self.each("probe_metro_v9[89].hbc"):
             self.assertIn("{'first': 1, 'second': 'two', 'third': null}", [t for _, t in meta["literal_notes"]])
+
+
+class BuildExtensions(unittest.TestCase):
+    """tools/build_extensions.py 를 가짜 Ghidra 와 Gradle 로 돌린다."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import build_extensions
+        self.tool = build_extensions
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.extension, self.cache, self.out = (os.path.join(tmp.name, d) for d in ("extension", "cache", "out"))
+        self.dist = os.path.join(self.extension, "dist")
+        for d in (self.dist, self.cache, self.out):
+            os.makedirs(d)
+        entries = []
+        for version in "1.1", "1.2":
+            path = os.path.join(self.cache, "ghidra_%s_PUBLIC_20260101.zip" % version)
+            with zipfile.ZipFile(path, "w") as z:
+                tool = zipfile.ZipInfo("ghidra_%s_PUBLIC/support/sleigh" % version)
+                tool.external_attr = 0o100755 << 16
+                z.writestr(tool, "")
+                z.writestr("ghidra_%s_PUBLIC/LICENSE" % version, "")
+            entries.append({"version": version, "date": "20260101", "java": "21", "sha256": self.tool.sha256(path)})
+        self.entries(entries)
+        self.built, self.fail = [], None
+
+    def entries(self, value=None):
+        path = os.path.join(self.extension, "ghidra-versions.json")
+        if value is None:
+            with open(path, encoding="utf-8") as fp:
+                return json.load(fp)
+        with open(path, "w", encoding="utf-8") as fp:
+            json.dump(value, fp)
+
+    def gradle(self, command, **_):
+        home = next(a.split("=", 1)[1] for a in command if a.startswith("-PGHIDRA_INSTALL_DIR="))
+        if os.name != "nt":
+            self.assertTrue(os.access(os.path.join(home, "support", "sleigh"), os.X_OK))
+            self.assertFalse(os.access(os.path.join(home, "LICENSE"), os.X_OK))
+        version = os.path.basename(home).split("_")[1]
+        self.built.append(version)
+        if version == self.fail:
+            return subprocess.CompletedProcess(command, 1, b"compile error")
+        with open(os.path.join(self.dist, "ghidra_%s_PUBLIC_20260102_HermesGhidra.zip" % version), "w") as fp:
+            fp.write("new " + version)
+        return subprocess.CompletedProcess(command, 0, b"")
+
+    def build(self, *versions, out=None):
+        argv = ["build_extensions.py", "-o", out or self.out, "--cache", self.cache] + list(versions)
+        with mock.patch.object(self.tool, "EXTENSION", self.extension), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(self.tool.shutil, "which", return_value="gradle"), \
+                mock.patch.object(self.tool.subprocess, "run", self.gradle), \
+                mock.patch.object(self.tool.urllib.request, "urlopen", side_effect=AssertionError("받으면 안 됨")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.tool.main()
+
+    def old(self, folder, version):
+        path = os.path.join(folder, "ghidra_%s_PUBLIC_20250101_HermesGhidra.zip" % version)
+        with open(path, "w") as fp:
+            fp.write("old " + version)
+
+    def zips(self, folder):
+        """{버전: 내용}. SHA256SUMS.txt 가 폴더의 zip 과 맞는지도 본다."""
+        found, sums = {}, []
+        for path in sorted(glob.glob(os.path.join(folder, "*.zip"))):
+            with open(path, "rb") as fp:
+                data = fp.read()
+            sums.append("%s  %s\n" % (hashlib.sha256(data).hexdigest(), os.path.basename(path)))
+            version = os.path.basename(path).split("_")[1]
+            self.assertNotIn(version, found, "같은 버전의 옛 zip 이 남음")
+            found[version] = data.decode()
+        with open(os.path.join(folder, "SHA256SUMS.txt"), encoding="utf-8") as fp:
+            self.assertEqual(fp.read(), "".join(sums))
+        return found
+
+    def test_all_versions(self):
+        for version in "1.0", "1.1":            # 목록에서 빠진 버전과, 날짜만 다른 같은 버전
+            self.old(self.out, version)
+        self.build()
+        self.assertEqual(self.zips(self.out), {"1.1": "new 1.1", "1.2": "new 1.2"})
+
+    def test_one_version_keeps_the_others(self):
+        for version in "1.1", "1.2":
+            self.old(self.out, version)
+        self.build("1.2")
+        self.assertEqual(self.built, ["1.2"])
+        self.assertEqual(self.zips(self.out), {"1.1": "old 1.1", "1.2": "new 1.2"})
+
+    def test_output_in_dist(self):
+        self.old(self.dist, "1.1")
+        self.build(out=self.dist)
+        self.assertEqual(self.zips(self.dist), {"1.1": "new 1.1", "1.2": "new 1.2"})
+
+    def test_stops_on_errors(self):
+        self.fail = "1.1"
+        with self.assertRaisesRegex(SystemExit, "compile error"):
+            self.build()
+        self.assertEqual(self.built, ["1.1"])
+        with self.assertRaisesRegex(SystemExit, "9.9"):
+            self.build("9.9")
+        entries = self.entries()
+        entries[0]["sha256"] = "0" * 64
+        self.entries(entries)
+        self.built = []
+        with self.assertRaisesRegex(SystemExit, "SHA-256"):
+            self.build()
+        self.assertEqual(self.built, [])
 
 
 class Processor(unittest.TestCase):

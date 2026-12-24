@@ -26,6 +26,7 @@ Authorization: Bearer demo-token
 1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 zip을 받습니다. 압축은 풀지 않습니다.
 2. Ghidra 프로젝트 창에서 **File → Install Extensions** → 초록 `+` → zip 선택 → OK
 3. Ghidra를 다시 시작합니다.
+4. macOS에서 Ghidra 12.1.4나 12.2를 쓰면 디컴파일러를 [한 번 빌드](TROUBLESHOOTING.md#macos의-ghidra-1214-122에서-디컴파일이-모두-실패함)합니다.
 
 **앱 만들기** (Node.js 22.2 이상)
 
@@ -119,7 +120,7 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
 
 `sign`을 부르는 쪽을 봅니다. **Listing** 창에서 `F4546_sign` 라벨을 누르고 `Ctrl+Shift+F`를 누르면 참조가 2개 나옵니다. `COMPUTED_CALL`이 호출하는 곳이고, 누르면 `F4548_post_body`로 이동합니다. `X-Signature`를 붙여 요청을 보내는 함수입니다.
 
-> **문자열로 찾을 때:** 이름을 모르면 `HermesExportDecomp.java`로 전체 의사 코드를 저장해 `s_X_Signature`나 `s_signingSecret`을 검색하는 것이 확실합니다. Ghidra의 Defined Strings에는 다른 문자열과 저장 공간을 함께 쓰는 문자열이 나오지 않습니다. 이 번들의 `signingSecret`도 그렇습니다.
+> **문자열로 찾을 때:** 이름을 모르면 **Window → Defined Strings**에서 `X-Signature`나 `signingSecret`을 찾아 `Ctrl+Shift+F`로 쓰는 곳을 봅니다. 1.13.0까지는 다른 문자열과 저장 공간을 함께 쓰는 문자열이 이 목록에 나오지 않았고, 이 번들의 `signingSecret`도 그랬습니다.
 
 ```c
                     /* Date.now */

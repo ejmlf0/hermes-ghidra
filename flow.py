@@ -91,6 +91,8 @@ class Flow:
                         self.calls_of.setdefault(v[1], []).append((fid, off))
         self.interop = {fid for fid, f in facts.items() if self._is_interop(f)}
         self.targets = {}                       # 노드 -> {대상: None}  (넣은 순서를 지켜 결과가 늘 같다)
+        self.once = self._called_once()
+        self._results = {}              # 함수 id -> 돌려주는 값들
         self._next, self._watch, self._queue, self._seen = {}, {}, [], set()
         for fid in sorted(facts):
             for base, name, vals in facts[fid].stores:
@@ -179,6 +181,9 @@ class Flow:
             self._add(node, v)
         elif kind == "o":
             self._add(node, ("o", fid, v[1]))
+        elif kind == "c":
+            for c in _ordered(f.built.get(v[1], ())):
+                self._on(self._value(fid, c), lambda t: self._constructed(t, node))
         elif kind == "P" and v[1] in MODULE_PARAMS:
             for m in self.module_ids.get(fid, ()):
                 self._add(node, (MODULE_PARAMS[v[1]], m))
@@ -232,12 +237,55 @@ class Flow:
         self.written.setdefault(holder, {})[name] = None
         return self._field(holder, name)
 
+    def _called_once(self):
+        """만든 자리에서 한 번 부르고 다른 데로 넘기지 않는 함수들. (function (부모) {...})(Base) 의 인자는 하나로 정해져 있다."""
+        passed = set()
+        for f in self.facts.values():
+            kept = [v for *_, v in f.slot_stores + f.stores + f.getters + f.setters + f.elements]
+            for vals in kept + [a for _, args in f.results.values() for a in args] + [f.returns, *f.built.values()]:
+                passed.update(v[1] for v in vals if v[0] == "f")
+        return {fid for fid, calls in self.calls_of.items() if len(calls) == 1 and fid not in passed}
+
+    def _varies(self, fid, v):
+        """부르는 쪽이 준 인자에서 온 값이라 부를 때마다 다른가."""
+        todo, seen = [(fid, v)], {(fid, v)}
+        while todo:
+            f, x = todo.pop()
+            after = ()
+            if x[0] == "P" and x[1] > 0 and f not in self.module_ids:
+                if f not in self.once:
+                    return True
+                (caller, off), = self.calls_of[f]
+                args = self.facts[caller].results[off][1]
+                after = [(caller, y) for y in args[x[1]]] if x[1] < len(args) else ()
+                if len(after) > 1:              # 반복문에서 부르면 부를 때마다 다를 수 있다
+                    return True
+            elif x[0] == "g":
+                after = [(f, y) for y in self.facts[f].loads.get(x[1], ())]
+            elif x[0] == "l":
+                after = self._stored(f, x)
+            if len(seen) + len(after) > MAX_TARGETS:    # 너무 많으면 하나로 정해지지 않은 것으로 본다
+                return True
+            for y in after:
+                if y not in seen:
+                    seen.add(y)
+                    todo.append(y)
+        return False
+
+    def creates(self, fid, off):
+        """Object.create(부모) 의 부모가 이 자리에서 정해지는가. 인자로 받은 부모면 부를 때마다 다르다."""
+        args = self.facts[fid].results[off][1]
+        return len(args) > 1 and not any(self._varies(fid, v) for v in args[1])
+
     def _store(self, fid, base, name, vals):
         def put(t):
             if t[0] in HOLDERS:
                 self._write(t, name)
                 for v in _ordered(vals):
                     self._edge(self._value(fid, v), self._field(t, name))
+        if name == "prototype" and any(b[0] in ("P", "l") and self._varies(fid, b) for b in base):
+            # 상속 도우미의 자식.prototype = new T() 는 부르는 클래스마다 다른 객체다. 하나로 보면 남의 메서드가 섞인다
+            vals = [v for v in vals if v[0] not in ("o", "c", "r")]
         for b in _ordered(base):
             self._on(self._value(fid, b), put)
 
@@ -250,10 +298,17 @@ class Flow:
         for b in _ordered(base):
             self._on(self._value(fid, b), put)
 
+    def _returns(self, fid):
+        """fid 가 돌려주는 값들. MAX_TARGETS 개를 넘으면 모르는 것으로 본다."""
+        if fid not in self._results:
+            returns = self.facts[fid].returns
+            self._results[fid] = _ordered(returns) if len(returns) <= MAX_TARGETS else ()
+        return self._results[fid]
+
     def _returned(self, g, dst):
         """인자 없이 부른 g 의 결과를 dst 로 보낸다."""
         if g[0] == "f" and g[1] in self.facts:
-            for v in _ordered(self.facts[g[1]].returns):
+            for v in self._returns(g[1]):
                 self._edge(self._value(g[1], v), dst)
 
     def _read(self, t, name, dst):
@@ -299,7 +354,7 @@ class Flow:
             self._on(self._arg(fid, off, 1), loaded)
         elif kind in ("f", "call", "apply") and t[1] in self.facts:
             shift = 1 if kind == "call" else 0
-            for v in _ordered(self.facts[t[1]].returns):
+            for v in self._returns(t[1]):
                 if v[0] != "P":
                     self._edge(self._value(t[1], v), dst)
                 elif kind != "apply":
@@ -311,6 +366,15 @@ class Flow:
         elif t == ("b", "Object.defineProperty"):
             self._define_property(fid, off)
             self._edge(self._arg(fid, off, 1), dst)
+        elif t == ("b", "Object.create") and self.creates(fid, off):
+            self._add(dst, ("o", fid, off))
+
+    def _constructed(self, t, dst):
+        """new 로 부른 대상 t 가 this 대신 돌려주는 값을 dst 로 보낸다."""
+        if t[0] == "f" and t[1] in self.facts and self._once("new", t, dst):
+            for v in self._returns(t[1]):
+                if v[0] != "P":
+                    self._edge(self._value(t[1], v), dst)
 
     def _define_property(self, fid, off):
         """Object.defineProperty(대상, 이름, {value} 또는 {get})"""
@@ -396,8 +460,17 @@ class Flow:
         """값들을 가리키는 이름. 갈래마다 다르거나 모르면 "?"."""
         if not depth or not vals:
             return "?"
-        found = {self._describe_one(fid, v, depth) for v in vals}
-        return found.pop() if len(found) == 1 else "?"
+        return self._common(self._describe_one(fid, v, depth) for v in vals)
+
+    @staticmethod
+    def _common(names):
+        """모두 같으면 그 이름, 아니면 "?". 값이 수천 개일 수 있어 답이 정해지면 나머지는 보지 않는다."""
+        found = None
+        for name in names:
+            if name == "?" or found not in (None, name):
+                return "?"
+            found = name
+        return "?" if found is None else found
 
     def _stored(self, fid, v):
         """환경 슬롯 값 v 에 저장되는 {(저장한 함수 id, 값)}."""
@@ -443,8 +516,9 @@ class Flow:
         if kind == "r" and v[1] in f.results:
             return self._describe(fid, f.results[v[1]][0], depth - 1) + "()"
         if kind == "l":
-            found = {self._describe_outer(fid, owner, value, depth - 1) for owner, value in stored} if depth > 1 else ()
-            return found.pop() if len(found) == 1 else "?"
+            if depth <= 1 or len(stored) > MAX_TARGETS:
+                return "?"
+            return self._common(self._describe_outer(fid, owner, value, depth - 1) for owner, value in stored)
         return "?"
 
     def method_names(self):

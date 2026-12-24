@@ -134,6 +134,23 @@ Ghidra 12는 `./ghidra_proj` 같은 프로젝트 경로를 거부합니다. `"$P
 **Decompiler Timeout**과 **Max Payload**를 늘리세요. `HermesExportDecomp.java`는 headless 두 번째 인자로 함수당 제한 시간(초)을 받습니다.
 실패한 함수의 주소, 크기, 이유는 `<저장한 파일>.failed.tsv`에 모입니다.
 
+### macOS의 Ghidra 12.1.4, 12.2에서 디컴파일이 모두 실패함
+이 두 버전의 Ghidra 배포본에는 macOS용 디컴파일러가 없습니다(11.2.1, 11.3.2, 11.4.3, 12.0.4에는 있음). Ghidra에 든 도구로 한 번 빌드하면 됩니다. 확장은 다시 설치하지 않아도 됩니다.
+
+1. Apple 명령줄 도구를 설치합니다. 이미 있으면 있다고 나옵니다.
+   ```bash
+   xcode-select --install
+   ```
+2. Ghidra를 끄고 빌드합니다. JDK 21(12.2는 25)이 필요하고, 처음에는 Gradle을 내려받으므로 인터넷에 연결돼 있어야 합니다.
+   ```bash
+   cd <GHIDRA_HOME>/support/gradle
+   ./gradlew buildNatives
+   ```
+3. `BUILD SUCCESSFUL`이 나오면 Ghidra를 다시 켜고 **Window → Decompile**을 엽니다.
+
+Ghidra 12.1.4와 Apple Silicon 맥(macOS 26)에서 이렇게 빌드해 디컴파일되는 것을 확인했습니다. 디컴파일러가 들어 있는 버전인데 실패하면 [격리 속성](#macos에서--sleigh-vnn-만-나오고-오류-메시지가-없음)을 확인하세요.
+빌드하지 않아도 Listing, 문자열, 상호참조, `Findings` 북마크는 쓸 수 있습니다.
+
 ## JDK
 
 ### Ghidra가 JDK 경로를 묻거나 실행이 안 됨

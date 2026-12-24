@@ -15,7 +15,8 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
     ("g", 오프셋, 이름)         그 명령이 속성에서 꺼낸 값
     ("i", 오프셋, 번호)         그 명령이 배열에서 꺼낸 값
     ("r", 오프셋)               그 명령이 부른 함수의 결과
-    ("o", 오프셋) ("a", 오프셋) 그 명령이 만든 객체, 배열
+    ("c", 오프셋)               new 로 부른 생성자가 this 대신 돌려준 객체
+    ("o", 오프셋) ("a", 오프셋) 그 명령이 만든 객체 (new 로 만든 것도), 배열
     ("P", 번호)                 이 함수가 받은 인자 (0 = this. 생성자 안에서 만들어진 this 도)
     ("p", 함수 id)              그 클래스의 prototype
     ("N",) ("Np",)              new.target 과 그 prototype
@@ -27,6 +28,10 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
                                       ("f"·"l" 값) = 그 함수를 만든 환경, ("v", "l" 값) = 그 슬롯에 담긴 환경
     ("l", 환경 값, 슬롯)        환경 슬롯에서 읽은 값
 """
+import functools
+import os
+import sys
+import threading
 from collections import namedtuple
 
 from flow import Flow, find_entry, find_modules
@@ -54,9 +59,14 @@ NOT_GUESSED = frozenset(("default", "exports", "call", "apply", "bind"))
 SHORT_NAME = 2                  # 압축 도구가 붙인 것으로 보는 이름의 길이
 MAX_CALL_CANDIDATES = 3         # 속성 이름으로 추정할 때 허용하는 후보 수
 MAX_VAR_TARGETS = 8             # 변수로 찾은 대상이 이보다 많으면 연결하지 않는다 (공용 래퍼 등)
+STACK, MAX_DEPTH = 1 << 29, 300000      # 값을 따라가는 재귀에 쓰는 스택 (자바 쪽과 같은 크기)
+if os.name == "nt":                     # Windows 의 파이썬은 256MB 부터 거절한다
+    STACK, MAX_DEPTH = (1 << 28) - (1 << 16), 150000
 MAX_VALUES = 16                 # 레지스터 하나에 대해 기억하는 값의 수
 EMPTY = frozenset()
 THIS = frozenset([("P", 0)])
+NEW_TARGET = frozenset([("N",)])
+MAKE_THIS_OPS = ("CreateThis", "CreateThisForNew", "CreateThisForSuper")
 
 
 def _envs(vals):
@@ -74,7 +84,7 @@ def is_call(name):
 class _Facts:
     """한 함수에서 모은 사실."""
     __slots__ = ("created", "envs", "slot_stores", "stores", "getters", "setters", "calls", "loads", "results", "objects", "arrays",
-                 "returns", "es_module", "elements", "parents", "generators")
+                 "returns", "es_module", "elements", "parents", "generators", "made", "built")
 
     def __init__(self):
         self.created = []           # (함수 id, 환경 값들)
@@ -92,6 +102,8 @@ class _Facts:
         self.es_module = False      # __esModule 을 정의하는가
         self.elements = []          # (배열 값들, 원소 값들)
         self.parents = []           # (클래스 함수 id, 부모 클래스 값들)  class A extends B
+        self.made = {}              # 오프셋 -> 거기서 new 로 만든 객체의 클래스 값들
+        self.built = {}             # Construct 의 오프셋 -> 부른 값들
         self.generators = []        # 이 함수가 CreateGenerator 로 만드는 본문 함수 id 들
 
 
@@ -136,14 +148,20 @@ def _step(ins, state, hf, this_reg, facts):
         new = frozenset([("G",)])
     elif name in ("LoadParam", "LoadParamLong"):
         new = frozenset([("P", ops[1][1])])
-    elif name in ("LoadThisNS", "CreateThisForSuper"):
+    elif name == "LoadThisNS" or name == "CreateThisForSuper" and get(regs[2], NEW_TARGET) & NEW_TARGET:
         new = THIS
     elif name == "CoerceThisNS":
         new = get(regs[1], EMPTY)
-    elif name == "SelectObject":                # super() 가 돌려준 값과 this 가운데 하나
-        new = get(regs[1], EMPTY) & THIS
+    elif name in MAKE_THIS_OPS:                 # CreateThisForSuper 는 new 자식() 의 생성자를 부르는 쪽에 펼친 것
+        new = frozenset([("o", ins.offset)])
+        if facts:
+            facts.objects[ins.offset] = {}
+            facts.made[ins.offset] = get(regs[1 if name == "CreateThisForNew" else 2], EMPTY)
+    elif name == "SelectObject":                # super() 나 생성자가 돌려준 값과 this 가운데 하나
+        new = frozenset([v for v in get(regs[1], EMPTY) if v == ("P", 0) or v[0] == "o"]
+                        + [v for v in get(regs[2], EMPTY) if v[0] == "c"])
     elif name == "GetNewTarget":
-        new = frozenset([("N",)])
+        new = NEW_TARGET
     elif name == "NewObjectWithParent" and ("Np",) in get(regs[1], EMPTY):
         new = THIS                              # class 의 생성자는 this 를 직접 만든다
     elif name.startswith(PROP_LOAD_OPS):
@@ -169,6 +187,8 @@ def _step(ins, state, hf, this_reg, facts):
             lit = hf.literal(ins)
             facts.objects[ins.offset] = {strings[k[1]] if k[0] == "s" and k[1] < len(strings) else k: v
                                          for k, v in lit[1]} if lit else {}
+            if name == "NewObjectWithParent":   # 최신 Hermes 는 생성자를 펼치면 new C() 를 이렇게 만든다
+                facts.made[ins.offset] = _classes(get(regs[1], EMPTY), facts.loads)
     elif name.startswith("NewArray"):
         new = frozenset([("a", ins.offset)])
         if facts:
@@ -179,6 +199,11 @@ def _step(ins, state, hf, this_reg, facts):
         if facts:
             facts.results[ins.offset] = (get(regs[1], EMPTY),
                                          [get(r, EMPTY) for r in _call_args(ins, regs, this_reg)])
+    elif name in ("Construct", "ConstructLong"):    # 최신 Hermes 는 class 의 결과를 SelectObject 없이 쓴다
+        new = frozenset([("c", ins.offset), ("o", ins.offset)])
+        if facts:
+            facts.objects[ins.offset] = {}
+            facts.made[ins.offset] = facts.built[ins.offset] = get(regs[1], EMPTY)
     elif name.startswith("LoadFromEnvironment"):
         new = frozenset(("l", e, ops[2][1]) for e in _envs(get(regs[1], EMPTY)))
     elif name in NEW_ENV_OPS:
@@ -250,6 +275,12 @@ def _load(base, prop, offset):
         if builtin:
             return frozenset([("b", "%s.%s" % (min(builtin), prop))])
     return frozenset([("g", offset, prop)])
+
+
+def _classes(vals, loads):
+    """prototype 값들의 클래스 값들. C.prototype -> C"""
+    out = {("f", v[1]) for v in vals if v[0] == "p"}
+    return frozenset(out.union(*(loads.get(v[1], EMPTY) for v in vals if v[0] == "g" and v[2] == "prototype")))
 
 
 def _merge(dst, src):
@@ -421,6 +452,32 @@ def pick_label(func, method_name, module_ids, export_name):
 Xrefs = namedtuple("Xrefs", "refs var_calls call_names modules exports native helpers reexports entry")
 
 
+def _deep(work):
+    """work 를 스택을 크게 잡은 스레드에서 돌린다. 서로 결과를 돌려주는 함수가 길게 이어지면 값을 따라가는 재귀가 깊다."""
+    def run(*args):
+        done = []
+
+        def call():
+            try:
+                done.append((work(*args), None))
+            except BaseException as e:
+                done.append((None, e))
+        limit, size = sys.getrecursionlimit(), threading.stack_size(STACK)
+        try:
+            sys.setrecursionlimit(MAX_DEPTH)
+            t = threading.Thread(target=call, daemon=True)
+            t.start()
+            t.join()
+        finally:
+            sys.setrecursionlimit(limit)
+            threading.stack_size(size)
+        if done[0][1]:
+            raise done[0][1]
+        return done[0][0]
+    return functools.wraps(work)(run)
+
+
+@_deep
 def build_refs(hf, funcs, codes):
     """상호참조 목록을 만든다. funcs: 함수 메타 목록, codes: {함수 id: 명령 목록}
     funcs 의 assigned_names 와 label 을 채운다.

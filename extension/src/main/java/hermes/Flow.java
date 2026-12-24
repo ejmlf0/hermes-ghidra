@@ -46,6 +46,7 @@ final class Flow {
     private final Set<Long> esModules = new HashSet<>(), registries = new HashSet<>(), interop = new HashSet<>();
     /** 함수 id -> {그 자리에서 바로 부른 함수 id, 오프셋}  (function (x) {...})(y) */
     private final Map<Long, List<long[]>> callsOf = new HashMap<>();
+    private final Set<Long> once = new HashSet<>();
     private final Map<Tup, Set<Object>> written = new HashMap<>();  // 대상 -> 저장된 속성 이름들
     final Set<Long> reexports = new TreeSet<>();                    // export * from 이 있는 모듈 id
     final Map<Tup, Set<Tup>> targets = new LinkedHashMap<>();       // 노드 -> 대상들 (넣은 순서를 지킨다)
@@ -53,6 +54,7 @@ final class Flow {
     private final Map<Tup, List<Consumer<Tup>>> watch = new HashMap<>();
     private final List<Tup[]> queue = new ArrayList<>();
     private final Set<Tup> seen = new HashSet<>();
+    private final Map<Long, List<Tup>> results = new HashMap<>();   // 함수 id -> 돌려주는 값들
 
     /** __d(factory, id, deps) 호출을 찾는다. */
     static Map<Long, Module> findModules(Map<Long, Facts> facts, Map<Long, Func> functions) {
@@ -152,6 +154,7 @@ final class Flow {
                 }
             });
         }
+        findOnce();
         facts.forEach((fid, f) -> { if (isInterop(f)) interop.add(fid); });
         for (long fid : new TreeSet<>(facts.keySet())) {
             Facts f = facts.get(fid);
@@ -238,6 +241,9 @@ final class Flow {
             case "o":
                 add(node, Tup.of("o", fid, v.at(1)));
                 break;
+            case "c":
+                for (Tup c : Tup.ordered(f.built.getOrDefault(v.num(1), Set.of()))) on(value(fid, c), t -> constructed(t, node));
+                break;
             case "P":
                 String param = MODULE_PARAMS.get(v.num(1));
                 if (param != null) for (long m : moduleIds.getOrDefault(fid, List.of())) add(node, Tup.of(param, m));
@@ -307,12 +313,70 @@ final class Flow {
         return field(holder, name);
     }
 
+    /** 만든 자리에서 한 번 부르고 다른 데로 넘기지 않는 함수들. (function (부모) {...})(Base) 의 인자는 하나로 정해져 있다. */
+    private void findOnce() {
+        Set<Long> passed = new HashSet<>();
+        Consumer<Set<Tup>> pass = vals -> { for (Tup v : vals) if (v.is("f")) passed.add(v.num(1)); };
+        for (Facts f : facts.values()) {
+            f.slotStores.forEach(x -> pass.accept(x.vals()));
+            f.stores.forEach(x -> pass.accept(x.vals()));
+            f.getters.forEach(x -> pass.accept(x.vals()));
+            f.setters.forEach(x -> pass.accept(x.vals()));
+            f.elements.forEach(x -> pass.accept(x.vals()));
+            f.results.values().forEach(r -> r.args().forEach(pass));
+            pass.accept(f.returns);
+            f.built.values().forEach(pass);
+        }
+        callsOf.forEach((fid, calls) -> { if (calls.size() == 1 && !passed.contains(fid)) once.add(fid); });
+    }
+
+    /** 부르는 쪽이 준 인자에서 온 값이라 부를 때마다 다른가. */
+    private boolean varies(long fid, Tup v) {
+        List<Tup> todo = new ArrayList<>(List.of(Tup.of(fid, v)));
+        Set<Tup> found = new HashSet<>(todo);
+        while (!todo.isEmpty()) {
+            Tup at = todo.remove(todo.size() - 1), x = at.tup(1);
+            long f = at.num(0);
+            Collection<Tup> after = new ArrayList<>();
+            if (x.is("P") && x.num(1) > 0 && !moduleIds.containsKey(f)) {
+                if (!once.contains(f)) return true;
+                long[] call = callsOf.get(f).get(0);
+                List<Set<Tup>> args = facts.get(call[0]).results.get(call[1]).args();
+                if (x.num(1) < args.size()) for (Tup y : args.get((int) x.num(1))) after.add(Tup.of(call[0], y));
+                if (after.size() > 1) return true;                  // 반복문에서 부르면 부를 때마다 다를 수 있다
+            } else if (x.is("g")) {
+                for (Tup y : facts.get(f).loads.getOrDefault(x.num(1), Set.of())) after.add(Tup.of(f, y));
+            } else if (x.is("l")) {
+                after = stored(f, x);
+            }
+            if (found.size() + after.size() > MAX_TARGETS) return true;     // 너무 많으면 하나로 정해지지 않은 것으로 본다
+            for (Tup y : after) if (found.add(y)) todo.add(y);
+        }
+        return false;
+    }
+
+    /** Object.create(부모) 의 부모가 이 자리에서 정해지는가. 인자로 받은 부모면 부를 때마다 다르다. */
+    boolean creates(long fid, long off) {
+        List<Set<Tup>> args = facts.get(fid).results.get(off).args();
+        return args.size() > 1 && args.get(1).stream().noneMatch(v -> varies(fid, v));
+    }
+
+    /** fid 가 돌려주는 값들. MAX_TARGETS 개를 넘으면 모르는 것으로 본다. */
+    private Collection<Tup> returns(long fid) {
+        Set<Tup> all = facts.get(fid).returns;
+        return all.size() > MAX_TARGETS ? List.of() : results.computeIfAbsent(fid, k -> new ArrayList<>(Tup.ordered(all)));
+    }
+
     private void store(long fid, Facts.Store s) {
+        // 상속 도우미의 자식.prototype = new T() 는 부르는 클래스마다 다른 객체다. 하나로 보면 남의 메서드가 섞인다
+        boolean shared = s.name().equals("prototype") && s.base().stream().anyMatch(b -> (b.is("P") || b.is("l")) && varies(fid, b));
         for (Tup b : Tup.ordered(s.base())) {
             on(value(fid, b), t -> {
                 if (!HOLDERS.contains(t.kind())) return;
                 write(t, s.name());
-                for (Tup v : Tup.ordered(s.vals())) edge(value(fid, v), field(t, s.name()));
+                for (Tup v : Tup.ordered(s.vals())) {
+                    if (!shared || !v.is("o") && !v.is("c") && !v.is("r")) edge(value(fid, v), field(t, s.name()));
+                }
             });
         }
     }
@@ -330,7 +394,7 @@ final class Flow {
     /** 인자 없이 부른 g 의 결과를 dst 로 보낸다. */
     private void returned(Tup g, Tup dst) {
         if (g.is("f") && facts.containsKey(g.num(1))) {
-            for (Tup v : Tup.ordered(facts.get(g.num(1)).returns)) edge(value(g.num(1), v), dst);
+            for (Tup v : returns(g.num(1))) edge(value(g.num(1), v), dst);
         }
     }
 
@@ -378,7 +442,7 @@ final class Flow {
             case "f": case "call": case "apply":
                 Facts f = facts.get(t.num(1));
                 if (f == null) break;
-                for (Tup v : Tup.ordered(f.returns)) {
+                for (Tup v : returns(t.num(1))) {
                     if (!v.is("P")) edge(value(t.num(1), v), dst);
                     else if (!kind.equals("apply")) edge(arg(fid, off, v.num(1) + (kind.equals("call") ? 1 : 0)), dst);
                 }
@@ -391,10 +455,18 @@ final class Flow {
                 if (t.str(1).equals("Object.defineProperty")) {
                     defineProperty(fid, off);
                     edge(arg(fid, off, 1), dst);
+                } else if (t.str(1).equals("Object.create") && creates(fid, off)) {
+                    add(dst, Tup.of("o", fid, off));
                 }
                 break;
             default:
         }
+    }
+
+    /** new 로 부른 대상 t 가 this 대신 돌려주는 값을 dst 로 보낸다. */
+    private void constructed(Tup t, Tup dst) {
+        if (!t.is("f") || !facts.containsKey(t.num(1)) || !seen.add(Tup.of("new", t, dst))) return;
+        for (Tup v : returns(t.num(1))) if (!v.is("P")) edge(value(t.num(1), v), dst);
     }
 
     /** Object.defineProperty(대상, 이름, {value} 또는 {get}) */
@@ -511,9 +583,18 @@ final class Flow {
     /** 값들을 가리키는 이름. 갈래마다 다르거나 모르면 "?". */
     private String describe(long fid, Collection<Tup> vals, int depth) {
         if (depth == 0 || vals.isEmpty()) return "?";
-        Set<String> found = new HashSet<>();
-        for (Tup v : vals) found.add(describeOne(fid, v, depth));
-        return found.size() == 1 ? found.iterator().next() : "?";
+        return common(vals, v -> describeOne(fid, v, depth));
+    }
+
+    /** 이름이 모두 같으면 그 이름, 아니면 "?". 값이 수천 개일 수 있어 답이 정해지면 나머지는 보지 않는다. */
+    private static String common(Collection<Tup> vals, java.util.function.Function<Tup, String> describe) {
+        String found = null;
+        for (Tup v : vals) {
+            String name = describe.apply(v);
+            if (name.equals("?") || found != null && !found.equals(name)) return "?";
+            found = name;
+        }
+        return found == null ? "?" : found;
     }
 
     /** 바깥 함수에서 저장한 값의 이름. 바깥 함수의 this 와 arg1 은 이 함수의 것이 아니므로 "?" 로 바꾼다. */
@@ -528,18 +609,21 @@ final class Flow {
         return text;
     }
 
+    /** 환경 슬롯 값 v 에 저장되는 (저장한 함수 id, 값) 들. */
+    private Set<Tup> stored(long fid, Tup v) {
+        Collection<Tup> sites = res.env(fid, v.tup(1));
+        if (sites.size() == 1) {                    // 수천 개인 슬롯이 있어 복사하지 않는다
+            return res.slots.getOrDefault(Tup.of(sites.iterator().next(), v.at(2)), Set.of());
+        }
+        Set<Tup> out = new HashSet<>();
+        for (Tup site : sites) out.addAll(res.slots.getOrDefault(Tup.of(site, v.at(2)), Set.of()));
+        return out;
+    }
+
     private String describeOne(long fid, Tup v, int depth) {
         Facts f = facts.get(fid);
         String kind = v.kind();
-        Set<Tup> stored = new HashSet<>();          // 환경 슬롯에 저장되는 (저장한 함수 id, 값)
-        if (kind.equals("l")) {
-            Collection<Tup> sites = res.env(fid, v.tup(1));
-            if (sites.size() == 1) {                // 수천 개인 슬롯이 있어 복사하지 않는다
-                stored = res.slots.getOrDefault(Tup.of(sites.iterator().next(), v.at(2)), Set.of());
-            } else {
-                for (Tup site : sites) stored.addAll(res.slots.getOrDefault(Tup.of(site, v.at(2)), Set.of()));
-            }
-        }
+        Set<Tup> stored = kind.equals("l") ? stored(fid, v) : Set.of();
         if (kind.equals("g") || kind.equals("l") || kind.equals("r")) {     // 무엇인지 알면 꺼낸 과정 대신 그 이름을 쓴다
             List<Tup> known = new ArrayList<>(of(fid, v));
             Set<String> natives = new HashSet<>();
@@ -572,10 +656,8 @@ final class Flow {
                 Facts.Result r = f.results.get(v.num(1));
                 return r == null ? "?" : describe(fid, r.callee(), depth - 1) + "()";
             case "l":
-                if (depth <= 1) return "?";
-                Set<String> found = new HashSet<>();
-                for (Tup x : stored) found.add(describeOuter(fid, x.num(0), x.tup(1), depth - 1));
-                return found.size() == 1 ? found.iterator().next() : "?";
+                if (depth <= 1 || stored.size() > MAX_TARGETS) return "?";
+                return common(stored, x -> describeOuter(fid, x.num(0), x.tup(1), depth - 1));
             default:
                 return "?";
         }
