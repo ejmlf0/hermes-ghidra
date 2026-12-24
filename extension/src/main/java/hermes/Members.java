@@ -28,7 +28,7 @@ final class Members {
     private static final List<String> ACCESSORS = List.of("value", "get", "set");
     private static final int MAX_OWNERS = 8;        // 이보다 많으면 공용 도우미로 보고 쓰지 않는다
     private static final int MAX_METHODS = 32;      // 다시 정의한 메서드가 이보다 많으면 this 의 클래스 것만 잇는다
-    // 아래 셋은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
+    // 아래 넷은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
     private static final int MAX_BELOW = 1000000;   // 다시 정의한 메서드를 찾으려고 부모 쪽으로 올라가는 걸음의 합
     private static final int MAX_SHARED = 100;      // 메서드 표나 함수 하나를 함께 쓰는 클래스 수
     private static final int MAX_WALK = 300;        // 호출 하나의 대상을 찾으려고 보는 클래스의 수
@@ -158,7 +158,7 @@ final class Members {
         for (Call c : calls) {
             long fid = c.function;
             List<Set<Tup>> args = c.args;
-            if (c.callee.contains(CREATE) && args.size() > 1) {
+            if (c.callee.contains(CREATE) && flow.creates(fid, c.offset)) {
                 for (Tup t : flow.reach(fid, args.get(1))) {
                     if (!OWNERS.contains(t.kind())) continue;
                     made.add(Tup.of("o", fid, c.offset));

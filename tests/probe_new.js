@@ -38,6 +38,28 @@
   function Loud() { 'noinline'; this.log = new Printer(); }
   Loud.prototype = Object.create(Client.prototype);
 
+  // 상속 도우미 하나를 여러 클래스가 함께 쓴다. 남의 부모나 남의 메서드가 섞이면 안 된다
+  function extend(child, parent) {
+    'noinline';
+    function Proto() { this.constructor = child; }
+    child.prototype = parent === null ? Object.create(parent) : (Proto.prototype = parent.prototype, new Proto());
+  }
+  function inherit(child, parent) { 'noinline'; child.prototype = Object.create(parent.prototype); }
+  function Cat() { 'noinline'; this.cat = 1; }
+  Cat.prototype.go = function cat_go() { 'noinline'; return 1; };
+  function Dog() { 'noinline'; this.dog = 1; }
+  Dog.prototype.go = function dog_go() { 'noinline'; return 2; };
+  function Kitten() { 'noinline'; this.kitten = 1; }
+  extend(Kitten, Cat);
+  function Puppy() { 'noinline'; this.puppy = 1; }
+  extend(Puppy, Dog);
+  Puppy.prototype.go = function puppy_go() { 'noinline'; return 3; };
+  function Lion() { 'noinline'; this.lion = 1; }
+  inherit(Lion, Cat);
+  function Wolf() { 'noinline'; this.wolf = 1; }
+  inherit(Wolf, Dog);
+  Wolf.prototype.go = function wolf_go() { 'noinline'; return 4; };
+
   var shared = new Client("a");
   function make() { 'noinline'; return new Socket(); }
   globalThis.probe = [
@@ -52,6 +74,10 @@
     function use_wrap() { return new Wrap().run(); },
     function use_loud() { return new Loud().log.write(5); },
     function use_created() { return new Loud().close(); },
+    function use_kitten() { return new Kitten().go(); },
+    function use_puppy() { return new Puppy().go(); },
+    function use_lion() { return new Lion().go(); },
+    function use_wolf() { return new Wolf().go(); },
     function use_unknown(s) { return s.close(); },                      // 무엇이 올지 모른다
   ];
 })();

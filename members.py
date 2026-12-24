@@ -18,12 +18,12 @@ import re
 OWNERS = ("f", "o", "p", "X")
 FORWARD = ("call", "apply", "bind")     # f.call(this, ...)
 ACCESSORS = ("value", "get", "set")
-MAX_BELOW = 1000000                     # 다시 정의한 메서드를 찾으려고 부모 쪽으로 올라가는 걸음의 합
 MAX_OWNERS = 8                          # 한 자리에 올 수 있는 클래스나 함수가 이보다 많으면 공용 도우미로 보고 쓰지 않는다
 MAX_METHODS = 32                         # 자식 클래스마다 다시 정의한 메서드가 이보다 많으면 this 의 클래스 것만 잇는다
-# 아래 셋은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
+# 아래 넷은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
 MAX_SHARED = 100                        # 메서드 표나 함수 하나를 함께 쓰는 클래스 수
 MAX_WALK = 300                          # 호출 하나의 대상을 찾으려고 보는 클래스의 수
+MAX_BELOW = 1000000                     # 다시 정의한 메서드를 찾으려고 부모 쪽으로 올라가는 걸음의 합
 MAX_THIS = 1000                         # this 하나가 어디서 왔는지 찾으려고 보는 자리의 수
 LOST_NAME = re.compile(r"\A(\?anon_[0-9]+_)*(_callee[0-9]*\$?\Z)?")     # 컴파일러와 Babel 이 붙인 이름
 
@@ -128,7 +128,7 @@ class Members:
                         elements.setdefault((fid, v), []).append(items)
         rows, users = {}, {}                # 표 -> 항목들, 표 -> 넘겨받은 소유자들. 여러 번 넘기는 표도 한 번만 읽는다
         for fid, off, callee, args in self._calls():
-            if ("b", "Object.create") in callee and len(args) > 1:
+            if ("b", "Object.create") in callee and flow.creates(fid, off):
                 for t in flow.reach(fid, args[1]):
                     if t[0] in OWNERS:
                         self.made.add(("o", fid, off))
