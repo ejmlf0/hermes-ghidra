@@ -19,16 +19,17 @@ A toolchain for analyzing React Native **Hermes bytecode (HBC)** in Ghidra.
 - **Decompile export**: saves pseudo-code for every function into one file.
 - **Cross-references**: defines string data and creates string, closure and call references, so Ghidra's XREFs, References To, Function Call Trees and Function Call Graph all work. Calls to functions held in an outer function's variables are resolved too.
 
-> Tool messages and the detailed guides under `docs/` are currently in Korean. This page covers everything needed to get started.
+> Tool messages and most guides under `docs/` are in Korean. This page and the [walkthrough](docs/WALKTHROUGH.en.md) cover everything needed to get started in English.
 
-## Documentation (Korean)
+## Documentation
 
 | Document | Contents |
 |---|---|
-| [Example](docs/EXAMPLE.md) | End-to-end analysis of the demo app, with screenshots |
-| [Usage guide](docs/USAGE.md) | Setup, bundle extraction, conversion, Ghidra analysis, tips, headless mode |
-| [Troubleshooting](docs/TROUBLESHOOTING.md) | Common errors and fixes |
-| [Changelog](CHANGELOG.md) | |
+| [Walkthrough](docs/WALKTHROUGH.en.md) | Open an APK, find the request signing key and rules, and check them against a real request |
+| [Example](docs/EXAMPLE.md) (Korean) | End-to-end analysis of the demo app, with screenshots |
+| [Usage guide](docs/USAGE.md) (Korean) | Setup, bundle extraction, conversion, Ghidra analysis, tips, headless mode |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) (Korean) | Common errors and fixes |
+| [Changelog](CHANGELOG.md) (Korean) | |
 
 ## Quick start
 

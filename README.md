@@ -24,6 +24,7 @@ React Native **Hermes 바이트코드(HBC)** 를 Ghidra에서 분석하기 위�
 
 | 문서 | 내용 |
 |---|---|
+| [따라 하기](docs/WALKTHROUGH.md) | APK를 열어 요청 서명 키와 서명 규칙을 찾고, 실제 요청과 대조하는 진단 과정 |
 | [예제](docs/EXAMPLE.md) | 데모 앱을 처음부터 끝까지 분석하는 과정 (스크린샷 포함) |
 | [사용 가이드](docs/USAGE.md) | 설치, 번들 추출, 변환, Ghidra 분석, 분석 요령, headless 처리 |
 | [문제 해결](docs/TROUBLESHOOTING.md) | 자주 나오는 오류와 해결 방법 |
