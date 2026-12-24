@@ -40,7 +40,7 @@ final class Op {
     enum Act {
         NONE, MOV, CLOSURE, STRING, NUMBER, DOUBLE, GLOBAL, PARAM, PROP_LOAD, INDEX_LOAD, NEW_OBJECT, NEW_ARRAY, CALL,
         ENV_LOAD, NEW_ENV, ENV_OUTER, ENV_PARENT, ENV_OF_CLOSURE, ENV_STORE, PROP_STORE, SLOT_STORE, VAL_STORE,
-        ELEMENT_STORE, GETTER_STORE, RET, THIS, COERCE_THIS, SELECT_THIS, MAKE_THIS, NEW_TARGET, NEW_WITH_PARENT
+        ELEMENT_STORE, GETTER_STORE, RET, THIS, COERCE_THIS, SELECT_THIS, MAKE_THIS, CONSTRUCT, NEW_TARGET, NEW_WITH_PARENT
     }
 
     final String name;
@@ -96,14 +96,15 @@ final class Op {
         if (is("LoadParam", "LoadParamLong")) return Act.PARAM;
         if (starts("GetById", "TryGetById")) return Act.PROP_LOAD;
         if (is("GetByVal", "GetByIndex")) return Act.INDEX_LOAD;
-        if (is("LoadThisNS", "CreateThisForSuper")) return Act.THIS;
+        if (is("LoadThisNS")) return Act.THIS;
         if (is("CoerceThisNS")) return Act.COERCE_THIS;
-        if (is("CreateThis", "CreateThisForNew")) return Act.MAKE_THIS;
+        if (is("CreateThis", "CreateThisForNew", "CreateThisForSuper")) return Act.MAKE_THIS;
         if (is("SelectObject")) return Act.SELECT_THIS;
         if (is("GetNewTarget")) return Act.NEW_TARGET;
         if (is("NewObjectWithParent")) return Act.NEW_WITH_PARENT;
         if (starts("NewObject")) return Act.NEW_OBJECT;
         if (starts("NewArray")) return Act.NEW_ARRAY;
+        if (is("Construct", "ConstructLong")) return Act.CONSTRUCT;
         if (call) return Act.CALL;
         if (starts("LoadFromEnvironment")) return Act.ENV_LOAD;
         if (is("CreateEnvironment", "CreateInnerEnvironment", "CreateFunctionEnvironment", "CreateTopLevelEnvironment")) {

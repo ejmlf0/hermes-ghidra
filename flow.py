@@ -179,6 +179,9 @@ class Flow:
             self._add(node, v)
         elif kind == "o":
             self._add(node, ("o", fid, v[1]))
+        elif kind == "c":
+            for c in _ordered(f.built.get(v[1], ())):
+                self._on(self._value(fid, c), lambda t: self._constructed(t, node))
         elif kind == "P" and v[1] in MODULE_PARAMS:
             for m in self.module_ids.get(fid, ()):
                 self._add(node, (MODULE_PARAMS[v[1]], m))
@@ -311,6 +314,15 @@ class Flow:
         elif t == ("b", "Object.defineProperty"):
             self._define_property(fid, off)
             self._edge(self._arg(fid, off, 1), dst)
+        elif t == ("b", "Object.create"):
+            self._add(dst, ("o", fid, off))
+
+    def _constructed(self, t, dst):
+        """new 로 부른 대상 t 가 this 대신 돌려주는 값을 dst 로 보낸다."""
+        if t[0] == "f" and t[1] in self.facts and self._once("new", t, dst):
+            for v in _ordered(self.facts[t[1]].returns):
+                if v[0] != "P":
+                    self._edge(self._value(t[1], v), dst)
 
     def _define_property(self, fid, off):
         """Object.defineProperty(대상, 이름, {value} 또는 {get})"""

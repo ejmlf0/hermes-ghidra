@@ -15,6 +15,7 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
     ("g", 오프셋, 이름)         그 명령이 속성에서 꺼낸 값
     ("i", 오프셋, 번호)         그 명령이 배열에서 꺼낸 값
     ("r", 오프셋)               그 명령이 부른 함수의 결과
+    ("c", 오프셋)               new 로 부른 생성자가 this 대신 돌려준 객체
     ("o", 오프셋) ("a", 오프셋) 그 명령이 만든 객체 (new 로 만든 것도), 배열
     ("P", 번호)                 이 함수가 받은 인자 (0 = this. 생성자 안에서 만들어진 this 도)
     ("p", 함수 id)              그 클래스의 prototype
@@ -62,6 +63,8 @@ MAX_DEPTH = 300000
 MAX_VALUES = 16                 # 레지스터 하나에 대해 기억하는 값의 수
 EMPTY = frozenset()
 THIS = frozenset([("P", 0)])
+NEW_TARGET = frozenset([("N",)])
+MAKE_THIS_OPS = ("CreateThis", "CreateThisForNew", "CreateThisForSuper")
 
 
 def _envs(vals):
@@ -79,7 +82,7 @@ def is_call(name):
 class _Facts:
     """한 함수에서 모은 사실."""
     __slots__ = ("created", "envs", "slot_stores", "stores", "getters", "setters", "calls", "loads", "results", "objects", "arrays",
-                 "returns", "es_module", "elements", "parents", "generators", "made")
+                 "returns", "es_module", "elements", "parents", "generators", "made", "built")
 
     def __init__(self):
         self.created = []           # (함수 id, 환경 값들)
@@ -98,6 +101,7 @@ class _Facts:
         self.elements = []          # (배열 값들, 원소 값들)
         self.parents = []           # (클래스 함수 id, 부모 클래스 값들)  class A extends B
         self.made = {}              # 오프셋 -> 거기서 new 로 만든 객체의 클래스 값들
+        self.built = {}             # Construct 의 오프셋 -> 부른 값들
         self.generators = []        # 이 함수가 CreateGenerator 로 만드는 본문 함수 id 들
 
 
@@ -142,19 +146,20 @@ def _step(ins, state, hf, this_reg, facts):
         new = frozenset([("G",)])
     elif name in ("LoadParam", "LoadParamLong"):
         new = frozenset([("P", ops[1][1])])
-    elif name in ("LoadThisNS", "CreateThisForSuper"):
+    elif name == "LoadThisNS" or name == "CreateThisForSuper" and get(regs[2], NEW_TARGET) & NEW_TARGET:
         new = THIS
     elif name == "CoerceThisNS":
         new = get(regs[1], EMPTY)
-    elif name in ("CreateThis", "CreateThisForNew"):
+    elif name in MAKE_THIS_OPS:                 # CreateThisForSuper 는 new 자식() 의 생성자를 부르는 쪽에 펼친 것
         new = frozenset([("o", ins.offset)])
         if facts:
             facts.objects[ins.offset] = {}
-            facts.made[ins.offset] = get(regs[2 if name == "CreateThis" else 1], EMPTY)
+            facts.made[ins.offset] = get(regs[1 if name == "CreateThisForNew" else 2], EMPTY)
     elif name == "SelectObject":                # super() 나 생성자가 돌려준 값과 this 가운데 하나
-        new = frozenset(v for v in get(regs[1], EMPTY) if v == ("P", 0) or v[0] == "o")
+        new = frozenset([v for v in get(regs[1], EMPTY) if v == ("P", 0) or v[0] == "o"]
+                        + [v for v in get(regs[2], EMPTY) if v[0] == "c"])
     elif name == "GetNewTarget":
-        new = frozenset([("N",)])
+        new = NEW_TARGET
     elif name == "NewObjectWithParent" and ("Np",) in get(regs[1], EMPTY):
         new = THIS                              # class 의 생성자는 this 를 직접 만든다
     elif name.startswith(PROP_LOAD_OPS):
@@ -192,6 +197,11 @@ def _step(ins, state, hf, this_reg, facts):
         if facts:
             facts.results[ins.offset] = (get(regs[1], EMPTY),
                                          [get(r, EMPTY) for r in _call_args(ins, regs, this_reg)])
+    elif name in ("Construct", "ConstructLong"):    # 최신 Hermes 는 class 의 결과를 SelectObject 없이 쓴다
+        new = frozenset([("c", ins.offset), ("o", ins.offset)])
+        if facts:
+            facts.objects[ins.offset] = {}
+            facts.made[ins.offset] = facts.built[ins.offset] = get(regs[1], EMPTY)
     elif name.startswith("LoadFromEnvironment"):
         new = frozenset(("l", e, ops[2][1]) for e in _envs(get(regs[1], EMPTY)))
     elif name in NEW_ENV_OPS:

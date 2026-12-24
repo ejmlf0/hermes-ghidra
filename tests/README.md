@@ -31,7 +31,7 @@ GitHub Actions(`.github/workflows/test.yml`)에서도 `extension/ghidra-versions
 | v94 | `react-native` 0.72 (`sdks/hermesc`) |
 | v96, v98, v99 | `hermes-compiler` 0.17.0, 250829098.0.19, 260318099.0.9 |
 
-`probe_new`는 `new C()`로 만든 객체의 메서드 호출을 봅니다. `probe_many`는 `this.메서드()`를 잇는 한도와 깊은 재귀를 보는 것이라 v96만 있습니다. `probe_many.js`는 `python probe_many.py > probe_many.js`로 만듭니다.
+`probe_new`는 `new C()`로 만든 객체의 메서드 호출을, `probe_newclass`(v98, v99)는 `class`로 만든 것을 봅니다. `probe_many`는 `this.메서드()`를 잇는 한도와 깊은 재귀를 보는 것이라 v96만 있습니다. `probe_many.js`는 `python probe_many.py > probe_many.js`로 만듭니다.
 
 `probe_ids`는 최근 Metro의 모듈 등록 모양을 보는 것이라 v96, v98, v99만 있습니다.
 

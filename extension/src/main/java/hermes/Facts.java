@@ -53,6 +53,7 @@ final class Facts {
     final Map<Long, Result> results = new LinkedHashMap<>();
     final Map<Long, Map<Object, Lit>> objects = new LinkedHashMap<>();
     final Map<Long, Set<Tup>> made = new LinkedHashMap<>();         // 오프셋 -> 거기서 new 로 만든 객체의 클래스 값들
+    final Map<Long, Set<Tup>> built = new HashMap<>();              // Construct 의 오프셋 -> 부른 값들
     final Map<Long, List<Lit>> arrays = new HashMap<>();
     Set<Tup> returns = new HashSet<>();
     boolean esModule;
@@ -252,15 +253,30 @@ final class Facts {
                 now = r1;
                 break;
             case MAKE_THIS:                         // new C()
+                // CreateThisForSuper 는 생성자의 super() 이거나, new 자식() 의 생성자를 부르는 쪽에 펼친 것
+                if (op.name.equals("CreateThisForSuper") && (r2.isEmpty() || r2.contains(NEW_TARGET))) {
+                    now = THIS;
+                    break;
+                }
                 now = Set.of(Tup.of("o", at));
                 if (record) {
                     objects.put(at, new LinkedHashMap<>());
-                    made.put(at, op.name.equals("CreateThis") ? r2 : r1);
+                    made.put(at, op.name.equals("CreateThisForNew") ? r1 : r2);
                 }
                 break;
             case SELECT_THIS:                       // super() 나 생성자가 돌려준 값과 this 가운데 하나
                 now = only(r1, "o");
                 if (r1.contains(SELF)) now.add(SELF);
+                now.addAll(only(r2, "c"));
+                break;
+            case CONSTRUCT:                         // 최신 Hermes 는 class 의 결과를 SelectObject 없이 쓴다
+                now = Set.of(Tup.of("c", at), Tup.of("o", at));
+                if (record) {
+                    objects.put(at, new LinkedHashMap<>());
+                    made.put(at, r1);
+                    built.put(at, r1);
+                    if (!r1.isEmpty()) calls.add(new Call(ins, r1));
+                }
                 break;
             case NEW_TARGET:
                 now = Set.of(NEW_TARGET);

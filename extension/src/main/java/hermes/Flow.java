@@ -238,6 +238,9 @@ final class Flow {
             case "o":
                 add(node, Tup.of("o", fid, v.at(1)));
                 break;
+            case "c":
+                for (Tup c : Tup.ordered(f.built.getOrDefault(v.num(1), Set.of()))) on(value(fid, c), t -> constructed(t, node));
+                break;
             case "P":
                 String param = MODULE_PARAMS.get(v.num(1));
                 if (param != null) for (long m : moduleIds.getOrDefault(fid, List.of())) add(node, Tup.of(param, m));
@@ -391,10 +394,18 @@ final class Flow {
                 if (t.str(1).equals("Object.defineProperty")) {
                     defineProperty(fid, off);
                     edge(arg(fid, off, 1), dst);
+                } else if (t.str(1).equals("Object.create")) {
+                    add(dst, Tup.of("o", fid, off));
                 }
                 break;
             default:
         }
+    }
+
+    /** new 로 부른 대상 t 가 this 대신 돌려주는 값을 dst 로 보낸다. */
+    private void constructed(Tup t, Tup dst) {
+        if (!t.is("f") || !facts.containsKey(t.num(1)) || !seen.add(Tup.of("new", t, dst))) return;
+        for (Tup v : Tup.ordered(facts.get(t.num(1)).returns)) if (!v.is("P")) edge(value(t.num(1), v), dst);
     }
 
     /** Object.defineProperty(대상, 이름, {value} 또는 {get}) */

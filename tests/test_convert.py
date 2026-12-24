@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from unittest import mock
@@ -241,14 +242,27 @@ class Xref(unittest.TestCase):
 
     def test_new_methods(self):
         """new C() 로 만든 객체의 메서드 호출이 이름이 같은 다른 클래스가 아니라 C 와 그 부모의 메서드로 이어진다."""
+        made = {"Client", "Socket", "Secure", "Loud", "Wrap", "make"}
         for meta, _ in self.each("probe_new_v*.hbc"):
             got = self.linked(meta)
             self.assertNotIn("use_unknown", got)
             for caller, target in {
-                    "client_send": "logger_write", "use_direct": "client_send", "use_shared": "client_close",
+                    "use_loud": "printer_write", "use_created": "client_close", "use_direct": "client_send", "use_shared": "client_close",
                     "use_field": "logger_write", "use_made": "socket_send", "use_parent": "socket_send",
                     "use_child": "secure_close", "use_base": "socket_close", "use_own": "own_send"}.items():
-                self.assertEqual(got.get(caller, set()) - {"Client", "Socket", "Secure", "make"}, {target}, caller)
+                self.assertEqual(got.get(caller, set()) - made, {target}, caller)
+            self.assertEqual(got["client_send"], {"logger_write", "printer_write"})     # 자식 클래스는 log 가 다르다
+            self.assertLessEqual({"impl_run"}, got["use_wrap"])                         # 생성자가 다른 객체를 돌려준다
+        for meta, _ in self.each("probe_newclass_v*.hbc"):
+            for name, classes in {"hook": "AZBCQ", "only": "AZ", "write": ["LogA", "LogB"]}.items():
+                same = [f for f in meta["functions"] if f["name"] == name]          # 소스에 나온 순서
+                self.assertEqual(len(same), len(classes))
+                for f, c in zip(same, classes):
+                    f["label"] = c + "." + name
+            got = self.linked(meta)
+            for caller, target in {"q_make": "B.hook", "q_log": "LogA.write", "use_a": "A.hook", "use_b": "B.hook",
+                                   "use_c": "C.hook", "use_only": "A.only"}.items():
+                self.assertEqual(got.get(caller, set()) - {"A", "C"}, {target}, caller)
 
     def test_limits(self):
         """클래스 수천 개가 엮인 번들에서 느려지지 않게 둔 한도. 안쪽은 이어지고, 넘으면 모르는 것으로 둔다."""
@@ -262,7 +276,8 @@ class Xref(unittest.TestCase):
     def members(self, **links):
         """번들 없이 관계만 채운 Members."""
         m = members.Members.__new__(members.Members)
-        m.members, m.parents, m.owners, m.links, m._cache, m._below, m._definers = ({} for _ in range(7))
+        m.members, m.held, m.parents, m.owners, m.links, m._cache, m._below = ({} for _ in range(7))
+        m._room, m._definers = members.MAX_BELOW, ({}, {})
         for name, value in links.items():
             setattr(m, name, value)
         return m
@@ -298,12 +313,32 @@ class Xref(unittest.TestCase):
         """자식이 아무리 많아도 다시 정의한 메서드를 찾는다."""
         size = 5000
         m = self.members(members={size - 1: {"run": {7}}, 0: {"run": {1}}}, parents={i: [0] for i in range(1, size)},
-                         _definers={"run": [size - 1, 0]})
-        self.assertEqual(m._overrides(0, "run"), {7})
-        self.assertEqual(m._overrides(size - 1, "run"), set())
+                         _definers=({"run": [size - 1, 0]}, {}))
+        self.assertEqual(m._overrides(m.members, 0, "run"), {7})
+        self.assertEqual(m._overrides(m.members, size - 1, "run"), set())
         m = self.members(members={i: {"run": {i}} for i in range(size)}, parents={i: [0] for i in range(1, size)},
-                         _definers={"run": list(range(size))})
-        self.assertEqual(len(m._overrides(0, "run")), members.MAX_METHODS + 1)
+                         _definers=({"run": list(range(size))}, {}))
+        self.assertEqual(len(m._overrides(m.members, 0, "run")), members.MAX_METHODS + 1)
+
+    def test_memory_is_bounded(self):
+        """일부러 만든 번들에서 저장하는 것이 메서드 수와 클래스 수의 곱으로 늘지 않는다."""
+        names = ["m%d" % i for i in range(3 * members.MAX_BELOW // members.MAX_WALK)]
+        depth = members.MAX_WALK - 2            # 긴 상속 사슬 맨 아래에 메서드가 아주 많다
+        m = self.members(members={0: {n: {1} for n in names}}, parents={i: [i + 1] for i in range(depth)},
+                         _definers=({n: [0] for n in names}, {}))
+        found = [m._overrides(m.members, depth, n) for n in names]
+        self.assertEqual((found[0], found[-1]), ({1}, None))
+        self.assertLessEqual(sum(len(b or ()) for b in m._below.values()), members.MAX_BELOW)
+        many = set(range(members.MAX_SHARED + 1))   # 함수 하나를 아주 많은 객체가 함께 쓴다
+        m = self.members(owners={0: many})
+        self.assertEqual(m._this(0, [("P", 0)]), set())
+        self.assertEqual(m._cache, {(0, ("P", 0)): None})
+        table = {}                                  # this.이름 에 함수를 아주 많이 저장한다
+        members._put(table, 0, "run", range(5000))
+        self.assertEqual(len(table[0]["run"]), members.MAX_METHODS + 1)
+        m = self.members(members=table, owners={0: {0}}, _definers=({"run": [0]}, {}),
+                         facts={0: types.SimpleNamespace(loads={4: {("P", 0)}})})
+        self.assertEqual(m.targets(0, [("g", 4, "run")]), set())
 
     def test_shared_table_is_not_expanded(self):
         """메서드 표 하나를 넘겨받는 클래스가 한도를 넘으면 클래스마다 펼치지 않는다."""

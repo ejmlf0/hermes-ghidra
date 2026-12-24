@@ -26,6 +26,18 @@
   Secure.prototype = new Socket();
   Secure.prototype.close = function secure_close() { 'noinline'; return this.key; };
 
+  // 생성자가 다른 객체를 돌려준다
+  function Impl() { 'noinline'; this.impl = 1; }
+  Impl.prototype.run = function impl_run() { 'noinline'; return this.impl; };
+  function Wrap() { 'noinline'; return new Impl(); }
+  Wrap.prototype.run = function wrap_run() { 'noinline'; return 2; };
+
+  // 자식 클래스가 필드에 다른 객체를 담는다
+  function Printer() { 'noinline'; this.page = 1; }
+  Printer.prototype.write = function printer_write(x) { 'noinline'; return this.page + x; };
+  function Loud() { 'noinline'; this.log = new Printer(); }
+  Loud.prototype = Object.create(Client.prototype);
+
   var shared = new Client("a");
   function make() { 'noinline'; return new Socket(); }
   globalThis.probe = [
@@ -37,6 +49,9 @@
     function use_child() { var s = new Secure(); return s.close(); },
     function use_base() { var s = new Socket(); return s.close(); },    // 자식의 close 는 아니다
     function use_own() { var s = new Socket(); s.send = function own_send() { return 0; }; return s.send(4); },
+    function use_wrap() { return new Wrap().run(); },
+    function use_loud() { return new Loud().log.write(5); },
+    function use_created() { return new Loud().close(); },
     function use_unknown(s) { return s.close(); },                      // 무엇이 올지 모른다
   ];
 })();
