@@ -10,6 +10,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,7 @@ def read(folder, name):
     if not os.path.isfile(path):
         return None
     with open(path, encoding="utf-8", newline="") as fp:
-        return json.load(fp) if name.endswith(".json") else fp.read()
+        return json.load(fp) if name.endswith(".json") else fp.read().replace("\r\n", "\n")
 
 
 def damaged():
@@ -59,6 +60,13 @@ class Extension(unittest.TestCase):
         cls.jar = os.path.join(GHIDRA, "Ghidra", "Extensions", "HermesGhidra", "lib", "HermesGhidra.jar")
         if not os.path.isfile(cls.jar):
             raise AssertionError("Ghidra 에 확장이 설치돼 있지 않음: " + cls.jar)
+        # Windows 의 .bat 은 ; 에서 인자를 나누고, 번들을 하나씩 적으면 명령 길이를 넘는다
+        cls.scripts, cls.bundles = cls.folder("scripts"), cls.folder("bundles")
+        for folder in (os.path.join(ROOT, "ghidra_scripts"), os.path.join(HERE, "ghidra_scripts")):
+            for f in glob.glob(os.path.join(folder, "*.java")):
+                shutil.copy(f, cls.scripts)
+        for f in FIXTURES:
+            shutil.copy(f, cls.bundles)
         cls.python = cls.folder("python")
         with ThreadPoolExecutor(JOBS) as ex:
             list(ex.map(lambda f: convert(f, os.path.join(cls.python, os.path.basename(f))), FIXTURES))
@@ -105,8 +113,7 @@ class Extension(unittest.TestCase):
     def headless(self, tag, files, *args):
         script = "analyzeHeadless.bat" if os.name == "nt" else "analyzeHeadless"
         r = subprocess.run([os.path.join(GHIDRA, "support", script), self.folder("project_" + tag), "t", "-import"] + files
-                           + ["-scriptPath", os.path.join(ROOT, "ghidra_scripts") + ";" + os.path.join(HERE, "ghidra_scripts")]
-                           + list(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                           + ["-scriptPath", self.scripts] + list(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return r.stdout.decode("utf-8", "replace")
 
     def test_no_analysis_prompt(self):
@@ -118,13 +125,14 @@ class Extension(unittest.TestCase):
         """로더로 바로 열고 자동 분석까지 한 프로그램과, 변환한 뒤 Raw Binary 와 임포터 스크립트로 만든 프로그램이 같다."""
         loaded, reports = self.folder("loaded"), self.folder("reports")
         # 처음 실행하는 Ghidra 여러 개가 설정 폴더를 동시에 만들면 실패하므로 이것부터 혼자 돌린다
-        log = self.headless("loader", FIXTURES, "-postScript", "HermesDump.java", loaded,
+        log = self.headless("loader", [self.bundles], "-postScript", "HermesDump.java", loaded,
                             "-postScript", "HermesExportReports.java", reports)
         self.assertEqual(log.count("Using Loader: React Native Hermes Bytecode"), len(FIXTURES), log[-3000:])
         self.assertEqual(sum(int(x) for x in re.findall(r"실패[= ](\d+)", log)), 0)
         self.assertNotIn("예전 버전", log)
-        last = os.path.join(self.python, os.path.basename(FIXTURES[-1]))
-        self.assertEqual(read(reports, "out.hasm"), read(last, "out.hasm"), log[-3000:])
+        # 마지막에 연 번들의 것이 남는다. 폴더로 열면 순서가 정해져 있지 않다
+        self.assertIn(read(reports, "out.hasm"),
+                      [read(os.path.join(self.python, os.path.basename(f)), "out.hasm") for f in FIXTURES])
 
         versions = collections.defaultdict(list)
         for f in FIXTURES:

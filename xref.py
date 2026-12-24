@@ -29,6 +29,7 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
     ("l", 환경 값, 슬롯)        환경 슬롯에서 읽은 값
 """
 import functools
+import os
 import sys
 import threading
 from collections import namedtuple
@@ -58,8 +59,9 @@ NOT_GUESSED = frozenset(("default", "exports", "call", "apply", "bind"))
 SHORT_NAME = 2                  # 압축 도구가 붙인 것으로 보는 이름의 길이
 MAX_CALL_CANDIDATES = 3         # 속성 이름으로 추정할 때 허용하는 후보 수
 MAX_VAR_TARGETS = 8             # 변수로 찾은 대상이 이보다 많으면 연결하지 않는다 (공용 래퍼 등)
-STACK = 1 << 29                 # 값을 따라가는 재귀에 쓰는 스택 (자바 쪽과 같은 크기)
-MAX_DEPTH = 300000
+STACK, MAX_DEPTH = 1 << 29, 300000      # 값을 따라가는 재귀에 쓰는 스택 (자바 쪽과 같은 크기)
+if os.name == "nt":                     # Windows 의 파이썬은 256MB 부터 거절한다
+    STACK, MAX_DEPTH = (1 << 28) - (1 << 16), 150000
 MAX_VALUES = 16                 # 레지스터 하나에 대해 기억하는 값의 수
 EMPTY = frozenset()
 THIS = frozenset([("P", 0)])

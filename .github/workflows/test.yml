@@ -10,10 +10,11 @@ permissions:
 
 jobs:
   unit:
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-22.04, windows-latest]
         python: ["3.8", "3.13"]
     steps:
       - uses: actions/checkout@v7
