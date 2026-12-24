@@ -49,19 +49,19 @@ Click OK if Format is `React Native Hermes Bytecode` and Language is `Hermes:LE:
 
 ![Import dialog](images/16_walkthrough_import.png)
 
-In the results window, check under `Additional Information` that no function failed to disassemble (`실패=0` means 0 failures). The last line counts the findings: 1 key or secret, 2 URLs, 3 paths, 5 root or hook detection items and 1 certificate pinning item.
+In the results window, check under `Additional Information` that no function failed to disassemble (`실패=0` means 0 failures). The last line counts the findings: 1 key or secret, 2 URLs, 3 paths, 3 root or hook detection items and 1 certificate pinning item.
 
 ```
 [+] 디스어셈블: 성공=4557 실패=0
 ...
-[+] 먼저 볼 것: 키·비밀값 1, URL 2, 경로 3, 루팅·후킹 탐지 5, 인증서 고정 1 (Bookmarks 창의 Hermes Findings)
+[+] 먼저 볼 것: 키·비밀값 1, URL 2, 경로 3, 루팅·후킹 탐지 3, 인증서 고정 1 (Bookmarks 창의 Hermes Findings)
 ```
 
 Double-click `index.android.bundle` in the project window to open it in the CodeBrowser.
 
 ## 3. Start with the findings
 
-Open **Window → Bookmarks** and type `Findings` in the filter. The 4,557 functions are reduced to 10 rows. Click a row to go to its function. Avoid double-clicking the Description column, which starts editing the text instead.
+Open **Window → Bookmarks** and type `Findings` in the filter. The 4,557 functions are reduced to 8 rows. Click a row to go to its function. Avoid double-clicking the Description column, which starts editing the text instead.
 
 ![Bookmarks filtered by Findings](images/17_walkthrough_findings.png)
 
@@ -70,7 +70,7 @@ Open **Window → Bookmarks** and type `Findings` in the filter. The 4,557 funct
 | `DEMO-SIGNING-SECRET-NOT-REAL-0001` (`키·비밀값`, key or secret) | A secret candidate. The comment above the function shows that the property is named `signingSecret` |
 | `https://api.shop.example.com/v1`, `http://staging.shop.example.com:8080` | Production and staging servers. Staging uses plain HTTP |
 | `/auth/login`, `/transfer` (`경로`, path) | The functions that send requests |
-| `isRooted`, `/system/xbin/su`, `/data/adb/magisk` and others (`루팅·후킹 탐지`, root or hook detection) | Root detection. `isRooted_generator` and `isRooted_body` are pieces of the same `async` function (step 7) |
+| `isRooted`, `/system/xbin/su`, `/data/adb/magisk` and others (`루팅·후킹 탐지`, root or hook detection) | Root detection |
 | `sha256/AAAA...` (`인증서 고정`, certificate pinning) | A pin candidate |
 
 You have what looks like the signing key, but the key alone is not enough. You also need to know **which values are signed, and in what order**.
