@@ -262,12 +262,12 @@ class Flow:
                 after = [(f, y) for y in self.facts[f].loads.get(x[1], ())]
             elif x[0] == "l":
                 after = self._stored(f, x)
+            if len(seen) + len(after) > MAX_TARGETS:    # 너무 많으면 하나로 정해지지 않은 것으로 본다
+                return True
             for y in after:
                 if y not in seen:
                     seen.add(y)
                     todo.append(y)
-            if len(seen) > MAX_TARGETS:
-                return True
         return False
 
     def creates(self, fid, off):

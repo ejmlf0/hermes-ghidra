@@ -347,8 +347,8 @@ final class Flow {
             } else if (x.is("l")) {
                 after = stored(f, x);
             }
+            if (found.size() + after.size() > MAX_TARGETS) return true;     // 너무 많으면 하나로 정해지지 않은 것으로 본다
             for (Tup y : after) if (found.add(y)) todo.add(y);
-            if (found.size() > MAX_TARGETS) return true;
         }
         return false;
     }
