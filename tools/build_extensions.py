@@ -3,7 +3,7 @@
 
     python tools/build_extensions.py [-o <출력 폴더>] [--cache <Ghidra 를 받아 둘 폴더>] [버전 ...]
 
-Ghidra 를 받아 SHA-256 을 확인하고 하나씩 빌드한 뒤 SHA256SUMS.txt 를 쓴다. 버전을 적으면 그것만 만든다.
+Ghidra 를 받아 SHA-256 을 확인하고 하나씩 빌드한 뒤 SHA256SUMS.txt 를 쓴다. 버전을 적으면 그것만 만들고 나머지 zip 은 그대로 둔다.
 Gradle 과 JDK 는 가장 새 Ghidra 가 요구하는 것이어야 한다 (12.2: Gradle 9.1, JDK 25).
 """
 import argparse
@@ -65,29 +65,29 @@ def main():
     out, cache = os.path.abspath(args.out), os.path.abspath(args.cache)
     os.makedirs(out, exist_ok=True)
     os.makedirs(cache, exist_ok=True)
-    for old in glob.glob(os.path.join(out, "ghidra_*_HermesGhidra.zip")):
-        os.remove(old)
 
     gradle = shutil.which("gradle") or sys.exit("[!] gradle 이 없습니다")
-    sums = []
+    dist = os.path.join(EXTENSION, "dist")
     for e in entries:
         if args.versions and e["version"] not in args.versions:
             continue
-        dist = os.path.join(EXTENSION, "dist")
-        before = set(glob.glob(os.path.join(dist, "*.zip")))
+        name = "ghidra_%s_PUBLIC_*_HermesGhidra.zip" % e["version"]
+        for old in glob.glob(os.path.join(out, name)) + glob.glob(os.path.join(dist, name)):
+            if os.path.exists(old):             # out 과 dist 가 같은 폴더일 수 있다
+                os.remove(old)
         r = subprocess.run([gradle, "-q", "--no-daemon", "-p", EXTENSION, "clean", "buildExtension",
                             "-PGHIDRA_INSTALL_DIR=" + ghidra(e, cache), "-PPYTHON=" + sys.executable],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if r.returncode:
             sys.exit("%s\n[!] Ghidra %s 용 빌드 실패" % (r.stdout.decode("utf-8", "replace"), e["version"]))
-        built, = set(glob.glob(os.path.join(dist, "*.zip"))) - before
+        built, = glob.glob(os.path.join(dist, name))
         path = os.path.join(out, os.path.basename(built))
         if path != built:
             shutil.move(built, path)
-        sums.append("%s  %s\n" % (sha256(path), os.path.basename(path)))
         print("[+] " + path, flush=True)
     with open(os.path.join(out, "SHA256SUMS.txt"), "w", encoding="utf-8", newline="\n") as fp:
-        fp.writelines(sums)
+        for path in sorted(glob.glob(os.path.join(out, "ghidra_*_HermesGhidra.zip"))):
+            fp.write("%s  %s\n" % (sha256(path), os.path.basename(path)))
 
 
 if __name__ == "__main__":

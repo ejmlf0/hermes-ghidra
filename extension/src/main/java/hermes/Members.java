@@ -29,7 +29,7 @@ final class Members {
     private static final int MAX_METHODS = 32;      // 다시 정의한 메서드가 이보다 많으면 this 의 클래스 것만 잇는다
     private static final int MAX_CHILDREN = 200;
     /** 컴파일러와 Babel 이 붙인 이름 */
-    private static final Pattern LOST_NAME = Pattern.compile("(\\?anon_[0-9]+_)+|_callee[0-9]*\\$?\\z");
+    private static final Pattern LOST_NAME = Pattern.compile("\\A(\\?anon_[0-9]+_)*(_callee[0-9]*\\$?\\z)?");
     private static final Tup DEFINE = Tup.of("b", "Object.defineProperty"), ASSIGN = Tup.of("b", "Object.assign");
     private static final Tup P1 = Tup.of("P", 1);
 
@@ -124,6 +124,12 @@ final class Members {
             if (f.stores.stream().anyMatch(s -> s.name().equals("prototype") && s.base().contains(P1))) inherits.add(fid);
             if (definesOnArgument(f)) statics.add(fid);
         });
+        Map<Tup, List<Set<Tup>>> elements = new HashMap<>();    // (함수 id, 배열 값) -> 원소 값들
+        facts.forEach((fid, f) -> {
+            for (Facts.Element e : f.elements) {
+                for (Tup v : e.array()) if (v.is("a")) elements.computeIfAbsent(Tup.of(fid, v), k -> new ArrayList<>()).add(e.vals());
+            }
+        });
         for (Call c : calls) {
             long fid = c.function;
             List<Set<Tup>> args = c.args;
@@ -142,7 +148,7 @@ final class Members {
                 }
             }
             for (int i = 2; i < Math.min(4, args.size()); i++) {
-                if (args.get(i).stream().anyMatch(v -> v.is("a"))) readTable(c, args.get(i), i == 3, statics);
+                if (args.get(i).stream().anyMatch(v -> v.is("a"))) readTable(c, args.get(i), i == 3, statics, elements);
             }
         }
         for (long fid : new TreeSet<>(facts.keySet())) {        // class A extends B
@@ -152,14 +158,14 @@ final class Members {
         }
     }
 
-    private void readTable(Call c, Set<Tup> vals, boolean second, Set<Long> statics) {
+    private void readTable(Call c, Set<Tup> vals, boolean second, Set<Long> statics,
+            Map<Tup, List<Set<Tup>>> elements) {
         long fid = c.function;
         List<Tup> objects = new ArrayList<>();
         for (Tup v : Tup.ordered(vals)) {
             if (!v.is("a")) continue;
-            for (Facts.Element e : facts.get(fid).elements) {
-                if (!e.array().contains(v)) continue;
-                for (Tup t : flow.reach(fid, e.vals())) if (t.is("o")) objects.add(t);
+            for (Set<Tup> items : elements.getOrDefault(Tup.of(fid, v), List.of())) {
+                for (Tup t : flow.reach(fid, items)) if (t.is("o")) objects.add(t);
             }
         }
         List<Row> rows = new ArrayList<>();

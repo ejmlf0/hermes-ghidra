@@ -20,7 +20,7 @@ ACCESSORS = ("value", "get", "set")
 MAX_OWNERS = 8                          # 한 자리에 올 수 있는 클래스나 함수가 이보다 많으면 공용 도우미로 보고 쓰지 않는다
 MAX_METHODS = 32                         # 자식 클래스마다 다시 정의한 메서드가 이보다 많으면 this 의 클래스 것만 잇는다
 MAX_CHILDREN = 200
-LOST_NAME = re.compile(r"(\?anon_[0-9]+_)+|_callee[0-9]*\$?\Z")     # 컴파일러와 Babel 이 붙인 이름
+LOST_NAME = re.compile(r"\A(\?anon_[0-9]+_)*(_callee[0-9]*\$?\Z)?")     # 컴파일러와 Babel 이 붙인 이름
 
 
 def own_name(name):
@@ -101,6 +101,12 @@ class Members:
                     if any(name == "prototype" and ("P", 1) in base for base, name, _ in f.stores)}
         statics = {fid for fid, f in self.facts.items() if self._defines_on_argument(f)}
         self.tables = set()
+        elements = {}                       # (함수 id, 배열 값) -> [원소 값들]
+        for fid, f in self.facts.items():
+            for base, items in f.elements:
+                for v in base:
+                    if v[0] == "a":
+                        elements.setdefault((fid, v), []).append(items)
         for fid, off, callee, args in self._calls():
             if len(args) < 3:
                 continue
@@ -118,7 +124,7 @@ class Members:
                 if not any(v[0] == "a" for v in vals):
                     continue
                 rows = [t for v in _ordered(vals) if v[0] == "a"
-                        for base, items in self.facts[fid].elements if v in base
+                        for items in elements.get((fid, v), ())
                         for t in flow.reach(fid, items) if t[0] == "o"]
                 rows = [(o, key) for o in rows for key in [self._key(o)] if key]
                 static = kind == "f" or bool(statics.intersection(flow.functions(fid, callee)))

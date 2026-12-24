@@ -19,6 +19,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import hbc  # noqa: E402
 import findings  # noqa: E402
+import members  # noqa: E402
 import modules  # noqa: E402
 from hbc import HBCError, HBCFile  # noqa: E402
 
@@ -370,6 +371,11 @@ class Xref(unittest.TestCase):
         """번들에서 온 글자가 표를 깨거나 엑셀 수식이 되지 않는다."""
         self.assertEqual(modules.cell("=HYPERLINK(1)"), "'=HYPERLINK(1)")
         self.assertEqual(modules.cell("a\tb\nc"), "a\\tb\\nc")
+
+    def test_names_lost_by_compilers(self):
+        for name, own in (("?anon_0_login", "login"), ("?anon_0_?anon_1_", ""), ("_callee2$", ""), ("?anon_0__callee", ""),
+                          ("on_callee", "on_callee"), ("login", "login")):
+            self.assertEqual(members.own_name(name), own)
 
     def test_findings_file(self):
         """찾은 값에 그것을 쓰는 함수와 모듈이 붙고, 라이브러리의 것은 뒤로 간다."""
