@@ -107,6 +107,7 @@ class Members:
                 for v in base:
                     if v[0] == "a":
                         elements.setdefault((fid, v), []).append(items)
+        rows, done = {}, set()              # 같은 표를 여러 번 넘기는 번들에서도 표마다 한 번만 읽는다
         for fid, off, callee, args in self._calls():
             if len(args) < 3:
                 continue
@@ -123,27 +124,38 @@ class Members:
             for vals, kind in zip(args[2:4], "pf"):
                 if not any(v[0] == "a" for v in vals):
                     continue
-                rows = [t for v in _ordered(vals) if v[0] == "a"
-                        for items in elements.get((fid, v), ())
-                        for t in flow.reach(fid, items) if t[0] == "o"]
-                rows = [(o, key) for o in rows for key in [self._key(o)] if key]
+                found = []                  # [(배열, 그 배열의 (표 항목, 메서드 이름) 들)]
+                for v in _ordered(vals):
+                    if v[0] != "a":
+                        continue
+                    if (fid, v) not in rows:
+                        rows[fid, v] = [(t, key) for items in elements.get((fid, v), ()) for t in flow.reach(fid, items)
+                                        if t[0] == "o" for key in [self._key(t)] if key]
+                    if rows[fid, v]:
+                        found.append((fid, v))
                 static = kind == "f" or bool(statics.intersection(flow.functions(fid, callee)))
-                for t in flow.reach(fid, args[1]) if rows else ():
+                for t in flow.reach(fid, args[1]) if found else ():
                     if t[0] not in ("f", "p"):
                         continue
                     owner = ("f" if t[0] == "f" and static else "p", t[1])
-                    for o, key in rows:
-                        self.tables.add(o)
-                        for part in ACCESSORS:
-                            fids = self._field_functions(o, part)
-                            if part == "value":
-                                self._member(owner, key, fids)
-                            for f in fids:
-                                self._own(f, owner)
+                    for table in found:
+                        if (owner, table) not in done:
+                            done.add((owner, table))
+                            self._add_table(owner, rows[table])
         for fid in sorted(self.facts):          # class A extends B
             for child, vals in self.facts[fid].parents:
                 for parent in self._functions(fid, vals):
                     self._extends(child, parent)
+
+    def _add_table(self, owner, rows):
+        for o, key in rows:
+            self.tables.add(o)
+            for part in ACCESSORS:
+                fids = self._field_functions(o, part)
+                if part == "value":
+                    self._member(owner, key, fids)
+                for f in fids:
+                    self._own(f, owner)
 
     def _defines_on_argument(self, f):
         """_defineProperties(C, [static...]) 처럼 첫 인자에 그대로 정의하는 함수인가. _createClass 는 prototype 에 정의한다.

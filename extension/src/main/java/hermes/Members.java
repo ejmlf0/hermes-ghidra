@@ -130,6 +130,8 @@ final class Members {
                 for (Tup v : e.array()) if (v.is("a")) elements.computeIfAbsent(Tup.of(fid, v), k -> new ArrayList<>()).add(e.vals());
             }
         });
+        Map<Tup, List<Row>> rows = new HashMap<>();             // 같은 표를 여러 번 넘기는 번들에서도 표마다 한 번만 읽는다
+        Set<Tup> done = new HashSet<>();
         for (Call c : calls) {
             long fid = c.function;
             List<Set<Tup>> args = c.args;
@@ -148,7 +150,7 @@ final class Members {
                 }
             }
             for (int i = 2; i < Math.min(4, args.size()); i++) {
-                if (args.get(i).stream().anyMatch(v -> v.is("a"))) readTable(c, args.get(i), i == 3, statics, elements);
+                if (args.get(i).stream().anyMatch(v -> v.is("a"))) readTable(c, args.get(i), i == 3, statics, elements, rows, done);
             }
         }
         for (long fid : new TreeSet<>(facts.keySet())) {        // class A extends B
@@ -159,32 +161,40 @@ final class Members {
     }
 
     private void readTable(Call c, Set<Tup> vals, boolean second, Set<Long> statics,
-            Map<Tup, List<Set<Tup>>> elements) {
+            Map<Tup, List<Set<Tup>>> elements, Map<Tup, List<Row>> rows, Set<Tup> done) {
         long fid = c.function;
-        List<Tup> objects = new ArrayList<>();
+        List<Tup> found = new ArrayList<>();                    // 항목이 있는 표들
         for (Tup v : Tup.ordered(vals)) {
             if (!v.is("a")) continue;
-            for (Set<Tup> items : elements.getOrDefault(Tup.of(fid, v), List.of())) {
-                for (Tup t : flow.reach(fid, items)) if (t.is("o")) objects.add(t);
+            Tup table = Tup.of(fid, v);
+            if (!rows.containsKey(table)) {
+                List<Row> read = new ArrayList<>();
+                for (Set<Tup> items : elements.getOrDefault(table, List.of())) {
+                    for (Tup t : flow.reach(fid, items)) {
+                        String key = t.is("o") ? key(t) : "";
+                        if (!key.isEmpty()) read.add(new Row(t, key));
+                    }
+                }
+                rows.put(table, read);
             }
+            if (!rows.get(table).isEmpty()) found.add(table);
         }
-        List<Row> rows = new ArrayList<>();
-        for (Tup o : objects) {
-            String key = key(o);
-            if (!key.isEmpty()) rows.add(new Row(o, key));
-        }
+        if (found.isEmpty()) return;
         boolean isStatic = second || intersects(statics, flow.functions(fid, c.callee));
-        if (rows.isEmpty()) return;
         for (Tup t : flow.reach(fid, c.args.get(1))) {
             if (!t.is("f") && !t.is("p")) continue;
             Tup owner = Tup.of(t.is("f") && isStatic ? "f" : "p", t.at(1));
-            for (Row row : rows) {
-                tables.add(row.object);
-                for (String part : ACCESSORS) {
-                    List<Long> fids = fieldFunctions(row.object, part);
-                    if (part.equals("value")) member(owner, row.key, fids);
-                    for (long f : fids) own(f, owner);
-                }
+            for (Tup table : found) if (done.add(Tup.of(owner, table))) addTable(owner, rows.get(table));
+        }
+    }
+
+    private void addTable(Tup owner, List<Row> rows) {
+        for (Row row : rows) {
+            tables.add(row.object);
+            for (String part : ACCESSORS) {
+                List<Long> fids = fieldFunctions(row.object, part);
+                if (part.equals("value")) member(owner, row.key, fids);
+                for (long f : fids) own(f, owner);
             }
         }
     }

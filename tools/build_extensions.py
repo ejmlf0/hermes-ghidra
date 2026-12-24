@@ -68,6 +68,9 @@ def main():
 
     gradle = shutil.which("gradle") or sys.exit("[!] gradle 이 없습니다")
     dist = os.path.join(EXTENSION, "dist")
+    if not args.versions:                       # 목록에서 빠진 버전의 옛 zip 이 섞이지 않게 한다
+        for old in glob.glob(os.path.join(out, "ghidra_*_HermesGhidra.zip")):
+            os.remove(old)
     for e in entries:
         if args.versions and e["version"] not in args.versions:
             continue
