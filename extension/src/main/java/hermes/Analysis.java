@@ -200,6 +200,8 @@ final class Analysis {
         modules = Flow.findModules(facts, fns);
         progress.at("객체 속성과 모듈 따라가기");
         Flow flow = new Flow(hf, facts, res, modules);
+        progress.at("메서드의 this 찾기");
+        Members members = new Members(hf, facts, res, flow);
         progress.at("상호참조 만들기");
 
         // 속성 이름 -> 그 이름으로 저장된 함수 (obj.foo = function ... , 클래스 메서드)
@@ -231,6 +233,7 @@ final class Analysis {
             long id = m.func.id;
             m.label = pickLabel(m, methods.get(id), flow.moduleIds.get(id), exportNames.get(id));
         }
+        members.nameAsync(metas);
 
         codes.forEach((fid, code) -> {
             long base = fns.get(fid).offset;
@@ -246,7 +249,7 @@ final class Analysis {
                     }
                 }
                 Set<Tup> vals = calls.get(ins.offset);
-                if (vals != null) linkCall(fid, ins, addr, vals, flow, res, byName);
+                if (vals != null) linkCall(fid, ins, addr, vals, flow, res, members, byName);
             }
         });
         for (long m : modules.keySet()) exports.put(m, flow.exports(m));
@@ -264,11 +267,12 @@ final class Analysis {
     }
 
     private void linkCall(long fid, Insn ins, long addr, Set<Tup> vals, Flow flow, Resolver res,
-            Map<Object, Set<Long>> byName) {
+            Members members, Map<Object, Set<Long>> byName) {
         Set<Long> exact = new TreeSet<>();
         for (long t : flow.functions(fid, vals)) if (t < metas.size()) exact.add(t);
         for (long m : flow.required(fid, ins, vals)) exact.add(modules.get(m).function());
         if (exact.size() > MAX_VAR_TARGETS) exact.clear();
+        if (exact.isEmpty()) for (long t : members.targets(fid, vals)) if (t < metas.size()) exact.add(t);
         Set<Long> guess = new TreeSet<>();
         if (exact.isEmpty()) {
             for (Tup v : res.values(fid, vals)) {
@@ -291,7 +295,14 @@ final class Analysis {
 
     /** Ghidra 에 보일 함수 이름. 원래 이름이 없거나 압축된 이름이면 저장된 속성 이름 등으로 바꾼다. */
     private static String pickLabel(Meta m, String method, List<Long> moduleIds, String export) {
-        String name = m.func.name;
+        if (Members.isCallee(m.func.name)) {        // Babel 이 이름 없는 async 함수에 붙인 이름
+            String found = pickLabel(m, "", method, moduleIds, export);
+            return found.isEmpty() ? m.func.name : found;
+        }
+        return pickLabel(m, m.func.name, method, moduleIds, export);
+    }
+
+    private static String pickLabel(Meta m, String name, String method, List<Long> moduleIds, String export) {
         boolean minified = Py.len(name) <= SHORT_NAME;
         if (method != null && !method.isEmpty() && (minified || ACCESSORS.contains(name))) return method;
         if (minified) {

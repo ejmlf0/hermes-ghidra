@@ -14,10 +14,10 @@ unzip -o extension/dist/*.zip -d <GHIDRA_HOME>/Ghidra/Extensions
 GHIDRA_HOME=<GHIDRA_HOME> python -m unittest tests/test_extension.py -v
 ```
 
-분석 코드를 고칠 때는 파이썬(`hbc.py`, `xref.py`, `flow.py`, `modules.py`, `findings.py`)과 자바(`extension/src/main/java/hermes/`)를 함께 고쳐야 합니다. 한쪽만 고치면 마지막 테스트가 실패합니다.
+분석 코드를 고칠 때는 파이썬(`hbc.py`, `xref.py`, `flow.py`, `members.py`, `modules.py`, `findings.py`)과 자바(`extension/src/main/java/hermes/`)를 함께 고쳐야 합니다. 한쪽만 고치면 마지막 테스트가 실패합니다.
 
 `GHIDRA_HOME`이 없으면 뒤의 두 테스트는 건너뜁니다. `JOBS=4`처럼 동시에 돌릴 Ghidra 수를 정할 수 있습니다(기본 3).
-GitHub Actions(`.github/workflows/test.yml`)에서도 Ghidra 11.3.2와 12.1.4로 같은 테스트를 돌립니다.
+GitHub Actions(`.github/workflows/test.yml`)에서도 `extension/ghidra-versions.json`에 적힌 Ghidra 버전마다 같은 테스트를 돌립니다. Release에 올릴 확장 zip은 `python tools/build_extensions.py`가 같은 목록으로 만듭니다(Gradle 9.1 이상, JDK 25 필요).
 
 ## 테스트 번들
 
@@ -33,4 +33,4 @@ GitHub Actions(`.github/workflows/test.yml`)에서도 Ghidra 11.3.2와 12.1.4로
 
 `probe_ids`는 최근 Metro의 모듈 등록 모양을 보는 것이라 v96, v98, v99만 있습니다.
 
-v59 컴파일러는 제너레이터를 지원하지 않아 `probe_gen`이 없습니다. 클래스 명령은 v98부터 있어 `probe_class`는 v98, v99만 있습니다.
+v59 컴파일러는 제너레이터를 지원하지 않아 `probe_gen`과 `probe_async`가 없습니다. 클래스 명령은 v98부터 있어 `probe_class`와 `probe_native`는 v98, v99만 있습니다.

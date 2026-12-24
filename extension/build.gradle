@@ -11,6 +11,11 @@ def generated = layout.buildDirectory.dir('generated').get().asFile
 def newApi = !zipTree(new File(ghidra, 'Ghidra/Features/Base/lib/Base.jar'))
     .matching { include 'ghidra/app/util/opinion/Loader$ImporterSettings.class' }.empty
 
+// Ghidra 의 buildExtension.gradle 은 대상 자바 버전을 정하지 않는다. 새 JDK 로 빌드해도 그 Ghidra 의 자바에서 열리게 맞춘다.
+def props = new Properties()
+new File(ghidra, 'Ghidra/application.properties').withInputStream { props.load(it) }
+def javaRelease = props.getProperty('application.java.compiler') as int
+
 // 프로그램에 이름, 주석, 참조를 붙이는 코드는 임포터 스크립트의 것을 패키지 선언만 더해 그대로 쓴다
 tasks.register('importerSource', Copy) {
     from(new File(root, 'ghidra_scripts')) { include 'HermesImportDisasm.java' }
@@ -35,6 +40,7 @@ sourceSets.main.java {
 compileJava {
     dependsOn 'importerSource'
     options.encoding = 'UTF-8'
+    options.release = javaRelease
 }
 processResources {
     from(new File(root, 'processor/hermes_opcodes.json')) { into 'hermes' }

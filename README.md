@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)
-![Ghidra 11.x | 12.x](https://img.shields.io/badge/Ghidra-11.x%20%7C%2012.x-red.svg)
+![Ghidra 11.2–12.2](https://img.shields.io/badge/Ghidra-11.2%E2%80%9312.2-red.svg)
 ![HBC v51–v99](https://img.shields.io/badge/HBC-v51%E2%80%93v99-informational.svg)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 
@@ -24,6 +24,7 @@ React Native **Hermes 바이트코드(HBC)** 를 Ghidra에서 분석하기 위�
 
 | 문서 | 내용 |
 |---|---|
+| [따라 하기](docs/WALKTHROUGH.md) | APK를 열어 요청 서명 키와 서명 규칙을 찾고, 실제 요청과 대조하는 진단 과정 |
 | [예제](docs/EXAMPLE.md) | 데모 앱을 처음부터 끝까지 분석하는 과정 (스크린샷 포함) |
 | [사용 가이드](docs/USAGE.md) | 설치, 번들 추출, 변환, Ghidra 분석, 분석 요령, headless 처리 |
 | [문제 해결](docs/TROUBLESHOOTING.md) | 자주 나오는 오류와 해결 방법 |
@@ -33,7 +34,7 @@ React Native **Hermes 바이트코드(HBC)** 를 Ghidra에서 분석하기 위�
 
 ### 확장으로 바로 열기 (권장)
 
-1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 zip을 받습니다. 없으면 [직접 만듭니다](docs/USAGE.md#확장-직접-만들기).
+1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 zip을 받습니다(11.2부터 계열마다 마지막 버전용이 있고, [같은 계열이면 설치됩니다](docs/USAGE.md#0-확장으로-바로-열기)). 없으면 [직접 만듭니다](docs/USAGE.md#확장-직접-만들기).
 2. Ghidra 프로젝트 창에서 **File → Install Extensions** → `+` → zip 선택 → Ghidra 재시작
 3. **File → Import File**로 `index.android.bundle`을 엽니다. Format이 `React Native Hermes Bytecode`로 잡히면 OK만 누르면 됩니다.
 
@@ -101,7 +102,7 @@ undefined8 F9_onSubmit(void)
     uVar2 = String(s__auth_login);
                     /* request */
     uVar2 = Call4(uVar7,uVar8,uVar5,uVar2,uVar6);
-                    /* ?.api */
+                    /* this.api */
     uVar2 = Call2(uVar3,uVar4,uVar2);
     return uVar2;
   }
@@ -132,6 +133,7 @@ Hermes 연산은 opcode 이름의 함수 호출로, 문자열·함수 오퍼랜�
 hbcconvertghidra.py                     번들 -> Ghidra 패키지 변환기
 xref.py                                 상호참조 분석 (레지스터·클로저 변수 추적)
 flow.py                                 객체 속성과 React Native 모듈을 지나는 함수 추적 (xref.py 가 사용)
+members.py                              this.메서드() 의 클래스와 async 함수의 이름 찾기 (xref.py 가 사용)
 modules.py                              React Native 모듈 목록(modules.tsv) 작성
 findings.py                             키·URL·루팅 탐지·인증서 고정 후보 목록(findings.tsv) 작성
 hbc.py                                  HBC 파서·디스어셈블러 (단독 실행 시 버전 확인)
@@ -151,7 +153,7 @@ docs/                                   예제, 사용 가이드, 문제 해결,
 ## 요구 사항
 
 - 변환기로 열 때: Python 3.8 이상 (추가 패키지 없음). 확장으로 열 때는 필요 없습니다
-- Ghidra 11.x 또는 12.x, JDK 21 (Ghidra 11.3.2와 12.1.4에서 검증)
+- Ghidra 11.2 이상과 그 Ghidra가 요구하는 JDK(12.1까지 21, 12.2는 25). 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2에서 검증
 
 ## 동작 방식과 한계
 
@@ -179,9 +181,11 @@ docs/                                   예제, 사용 가이드, 문제 해결,
 - **호출 (COMPUTED_CALL)**: `CallDirect`는 정확합니다. `Call*`/`Construct*`는 분기와 `try`/`catch`를 따라가며 대상 레지스터에 담길 수 있는 함수를 찾습니다.
   - 지역 변수나 바깥 함수의 변수에 담긴 함수: 변수에 저장되는 함수를 모두 연결합니다. 변수에 여러 함수가 저장되면 대상도 여러 개이고, 8개를 넘으면 연결하지 않습니다.
   - 객체 속성과 모듈: 번들 안에서 만든 객체와 React Native 모듈(`__d`로 등록)의 `exports`는 저장된 함수를 따라가 연결합니다. `require(deps[k])`는 그 모듈 함수로 연결합니다.
+  - `this.메서드()`: `this`가 어느 클래스나 객체인지 찾아 그 메서드로 연결합니다. 부모 클래스의 메서드와 자식 클래스에서 다시 정의한 메서드도 후보에 넣습니다. 화살표 함수의 `this`, `bind(this)`, `this.이름 = 함수`도 따라갑니다. `new X()`로 만들어 다른 변수에 담은 객체의 메서드는 아직 이름으로 추정합니다. 번들에서 찾은 함수만 연결하므로, 같은 이름에 모르는 함수도 저장되거나 부모 클래스를 찾지 못하면 실제로 불리는 함수가 빠질 수 있습니다.
   - 어느 객체인지 모르는 속성 호출(`obj.foo()`): 이름으로 추정합니다. 이름은 함수 이름, `obj.foo = …` 대입, 클래스 메서드에서 모으고, 후보가 3개 이하일 때만 연결합니다. 같은 이름의 다른 함수로 이어질 수 있습니다. `Math.max`처럼 엔진 내장 객체에서 꺼낸 것은 연결하지 않습니다.
-  - 매개변수로 받은 콜백, 배열에서 꺼낸 함수, 네이티브 모듈은 연결하지 않습니다.
+  - 매개변수로 받은 콜백은 그 함수를 만든 함수 안에서 바로 부른 자리의 인자만 따라갑니다. 다른 함수에서 불러 넘긴 콜백이나 전역 함수에 넘긴 콜백은 빠지므로, 콜백 호출에 붙은 대상이 전부가 아닐 수 있습니다. 다른 경로로 받은 콜백, 배열에서 꺼낸 함수, 네이티브 모듈은 연결하지 않습니다.
   - 함수 이름: 이름이 없거나 두 글자 이하로 압축된 함수는 저장된 속성 이름, 내보낸 이름, 클래스 메서드 이름으로 표시합니다. 번들에 있던 이름은 함수 위 주석에 남습니다.
+  - async 함수: `async function login()`은 컴파일하면 함수 세 개로 나뉩니다. 겉 함수는 `login`, 실제 코드가 든 함수는 `login_body`, 그 사이의 함수는 `login_generator`로 표시합니다. 원래 이름을 알 수 없으면 `async_body`나 `generator_body`입니다.
 - 객체·배열 리터럴 버퍼 안의 문자열 참조와 내장 함수(`print`, `JSON.stringify` 등) 호출은 만들지 않습니다.
 
 </details>
@@ -208,6 +212,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
   | 같은 번들, v99 | 51% | 52% | 52% |
 
 - 위 React Native 앱(v96)의 JS를 Node.js에서 실행해 실제로 불린 함수와 비교했습니다. 변수·속성·모듈을 따라가 찾은 호출은 3,619곳 중 3,618곳, 이름으로 추정한 호출은 661곳 중 653곳(99%)이 맞았습니다. `require` 1,884곳은 모두 맞는 모듈로 이어졌습니다. 실행되지 않은 호출은 비교하지 못했습니다.
+- 1.13.0에서 `this.메서드()` 연결을 넣은 뒤, 같은 구성으로 새로 만든 앱(함수 6,417개, v96)으로 다시 비교했습니다. 변수·속성·모듈·`this`를 따라가 찾은 호출 3,214곳 중 3,211곳이 맞았고, 1곳은 다른 함수로 이어졌으며, 2곳은 실제로 불린 함수 일부가 후보에 없었습니다. 함수 안에서 바로 부르는 `this.메서드()` 364곳 중 283곳이 추정 없이 이어졌습니다(전에는 0곳).
 - 같은 앱의 모듈 707개 중 `modules.tsv`의 앱 후보는 직접 작성한 모듈 5개뿐이었습니다. 목록에 없는 라이브러리 위주로 만든 다른 앱(모듈 1,991개)에서는 후보 132개와 묶음 9개로 줄었고, 직접 작성한 모듈 59개가 모두 후보에 있었습니다.
 - 라이브러리는 내보내는 이름과 import 관계로 알아봅니다. 작은 라이브러리(모듈 5개 이하)는 후보에 남고, 앱에서도 다른 코드와 떨어진 폴더는 `묶음`이 될 수 있습니다. 위 수치는 직접 만든 시험 앱의 것입니다.
 - 공개된 오픈소스 앱 7개(LNReader, PocketPal, Zeus, BlueWallet, Mattermost, Bluesky, Joplin)의 배포 APK에서 꺼낸 번들 15개(v76~v99, 3.5~38.5MB, 함수 1.9만~6.9만 개)를 모두 변환했고, 디스어셈블 실패는 없었습니다. 앱 6개를 소스와 대조하니 번들에 든 URL은 153개 중 152개(나머지는 일부러 빼는 XML 네임스페이스), API 경로는 248개 중 247개가 `findings.tsv`에 있었습니다. 상용 앱으로는 재지 않았습니다.
@@ -216,7 +221,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 <details>
 <summary>검증 항목 상세</summary>
 
-- 확장의 분석 결과는 테스트 번들 48개, React Native 0.76 앱 번들 4개, 위 오픈소스 앱 번들 15개, 손상시킨 번들 150개에서 파이썬 변환기와 같았습니다. 테스트 번들을 확장으로 연 프로그램도 임포터로 만든 것과 같습니다(Ghidra 11.3.2, 12.1.4).
+- 확장의 분석 결과는 테스트 번들 71개, React Native 0.76 앱 번들 4개, 위 오픈소스 앱 번들 4개, 손상시킨 번들 90개에서 파이썬 변환기와 같았습니다(1.13.0. 1.12.1에서는 오픈소스 앱 번들 15개 모두에서 확인). 테스트 번들을 확장으로 연 프로그램도 임포터로 만든 것과 같습니다(Ghidra 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2).
 - 31개 버전의 slaspec이 모두 Ghidra 11.3.2와 12.1.4의 sleigh 컴파일러를 통과했습니다.
 - 회귀 테스트는 v59~v99 중 11개 버전의 번들을 두 Ghidra에서 디컴파일해 내용을 확인합니다.
 - `examples/demo_app.js`, `examples/sample.js`를 hermesc(hermes-compiler 0.17.0, HBC v96)로 컴파일해 GUI와 headless에서 확인했습니다.

@@ -26,9 +26,15 @@ final class Facts {
     record SlotStore(Tup env, long slot, Set<Tup> vals) { }
     record Store(Set<Tup> base, String name, Set<Tup> vals) { }
     record Call(Insn ins, Set<Tup> vals) { }
+    record Parent(long function, Set<Tup> vals) { }
+    record Element(Set<Tup> array, Set<Tup> vals) { }
+    record Setter(Set<Tup> base, Set<Tup> vals) { }
     record Result(Set<Tup> callee, List<Set<Tup>> args) { }
 
     private static final Set<Tup> EMPTY = Set.of();
+    static final Tup SELF = Tup.of("P", 0);
+    static final Set<Tup> THIS = Set.of(SELF);
+    private static final Tup NEW_TARGET = Tup.of("N"), NEW_PROTOTYPE = Tup.of("Np");
     private static final int MAX_VALUES = 16;       // 레지스터 하나에 대해 기억하는 값의 수
     /** 여기서 꺼낸 함수는 엔진 내장이다. 번들에 같은 이름의 함수가 있어도 연결하지 않는다 */
     private static final Set<String> BUILTIN_OBJECTS = Set.of("Array", "ArrayBuffer", "BigInt", "Date", "JSON", "Math",
@@ -38,6 +44,10 @@ final class Facts {
     final Map<Long, Set<Tup>> envs = new HashMap<>();
     final List<SlotStore> slotStores = new ArrayList<>();
     final List<Store> stores = new ArrayList<>(), getters = new ArrayList<>();
+    final List<Setter> setters = new ArrayList<>();
+    final List<Element> elements = new ArrayList<>();
+    final List<Parent> parents = new ArrayList<>();                 // class A extends B
+    final List<Long> generators = new ArrayList<>();                // CreateGenerator 로 만드는 본문 함수 id 들
     final List<Call> calls = new ArrayList<>();
     final Map<Long, Set<Tup>> loads = new HashMap<>();
     final Map<Long, Result> results = new LinkedHashMap<>();
@@ -141,6 +151,7 @@ final class Facts {
 
     /** base 의 속성 prop 을 읽은 값. 엔진 내장 객체에서 꺼낸 것은 따라가지 않는다. */
     private static Tup load(Set<Tup> base, String prop, long offset) {
+        if (prop.equals("prototype") && base.contains(NEW_TARGET)) return NEW_PROTOTYPE;
         String builtin = null;
         if (!prop.equals("prototype")) {
             for (Tup v : base) {
@@ -170,6 +181,16 @@ final class Facts {
         return null;
     }
 
+    /** 값들이 환경으로 쓰일 때의 환경 값들. 최신 Hermes 의 async 본문은 바깥 환경을 슬롯에 담아 두었다가 다시 읽는다. */
+    private static Set<Tup> environments(Set<Tup> vals) {
+        Set<Tup> out = new HashSet<>();
+        for (Tup x : vals) {
+            if (x.is("e")) out.add(x);
+            else if (x.is("l") && !(x.tup(1).at(1) instanceof Tup b && b.is("v"))) out.add(Tup.of("e", Tup.of("v", x), 0));
+        }
+        return out;
+    }
+
     /** 명령 하나를 실행해 state(레지스터 -> 값 집합)를 고친다. record 면 사실을 기록한다. */
     private void step(Insn ins, Map<Long, Set<Tup>> state, boolean record) {
         Op op = ins.op;
@@ -186,7 +207,14 @@ final class Facts {
             case CLOSURE:
                 if (op.functionId >= 0) {
                     now = Set.of(Tup.of("f", v[op.functionId]));
-                    if (record) created.add(new Created(v[op.functionId], only(op.classOp ? r2 : r1, "e")));
+                    if (record) {
+                        created.add(new Created(v[op.functionId], environments(op.classOp ? r2 : r1)));
+                        if (op.derivedClass) {
+                            parents.add(new Parent(v[op.functionId], state.getOrDefault(ins.reg(3), EMPTY)));
+                        } else if (op.generator) {
+                            generators.add(v[op.functionId]);
+                        }
+                    }
                 }
                 break;
             case STRING:
@@ -206,6 +234,18 @@ final class Facts {
             case PARAM:
                 now = Set.of(Tup.of("P", v[1]));
                 break;
+            case THIS:
+                now = THIS;
+                break;
+            case COERCE_THIS:
+                now = r1;
+                break;
+            case SELECT_THIS:                       // super() 가 돌려준 값과 this 가운데 하나
+                if (r1.contains(SELF)) now = THIS;
+                break;
+            case NEW_TARGET:
+                now = Set.of(NEW_TARGET);
+                break;
             case PROP_LOAD:
                 if (op.stringId >= 0 && known(v[op.stringId])) now = Set.of(load(r1, hf.string(v[op.stringId], ""), at));
                 if (record) loads.put(at, r1);
@@ -218,6 +258,12 @@ final class Facts {
                 }
                 if (record) loads.put(at, r1);
                 break;
+            case NEW_WITH_PARENT:
+                if (r1.contains(NEW_PROTOTYPE)) {   // class 의 생성자는 this 를 직접 만든다
+                    now = THIS;
+                    break;
+                }
+                // fall through
             case NEW_OBJECT:
                 now = Set.of(Tup.of("o", at));
                 if (record) objects.put(at, hf.fields(hf.literal(ins)));
@@ -243,13 +289,13 @@ final class Facts {
                 break;
             case ENV_LOAD:
                 now = new HashSet<>();
-                for (Tup e : only(r1, "e")) now.add(Tup.of("l", e, v[2]));
+                for (Tup e : environments(r1)) now.add(Tup.of("l", e, v[2]));
                 break;
             case NEW_ENV:
                 now = Set.of(Tup.of("e", at, 0));
                 if (record) {
                     envs.put(at, op.topLevelEnv ? EMPTY
-                        : op.regs.length > 1 ? only(r1, "e") : Set.of(Tup.of("e", null, 0)));
+                        : op.regs.length > 1 ? environments(r1) : Set.of(Tup.of("e", null, 0)));
                 }
                 break;
             case ENV_OUTER:
@@ -257,14 +303,14 @@ final class Facts {
                 break;
             case ENV_PARENT:
                 now = new HashSet<>();
-                for (Tup e : only(r1, "e")) now.add(Tup.of("e", e.at(1), e.num(2) + v[2]));
+                for (Tup e : environments(r1)) now.add(Tup.of("e", e.at(1), e.num(2) + v[2]));
                 break;
             case ENV_OF_CLOSURE:
                 now = new HashSet<>();
                 for (Tup x : only(r1, "f", "l")) now.add(Tup.of("e", x, 0));
                 break;
             default:
-                if (record) store(op, v, r0, r1, r2);
+                if (record) store(op, v, r0, r1, r2, op.regs.length > 3 ? state.getOrDefault(ins.reg(3), EMPTY) : EMPTY);
         }
         if (op.hasDst) {
             if (now.size() > MAX_VALUES) now = new HashSet<>(new ArrayList<>(Tup.ordered(now)).subList(0, MAX_VALUES));
@@ -272,12 +318,13 @@ final class Facts {
             else state.put(ins.reg(0), now);
         }
         for (int[] x : op.extra) state.remove(v[x[0]]);
+        if (op.classOp && !now.isEmpty()) state.put(ins.reg(1), Set.of(Tup.of("p", v[op.functionId])));
     }
 
-    private void store(Op op, long[] v, Set<Tup> r0, Set<Tup> r1, Set<Tup> r2) {
+    private void store(Op op, long[] v, Set<Tup> r0, Set<Tup> r1, Set<Tup> r2, Set<Tup> r3) {
         switch (op.act) {
             case ENV_STORE:
-                for (Tup e : only(r0, "e")) slotStores.add(new SlotStore(e, v[1], r1));
+                for (Tup e : environments(r0)) slotStores.add(new SlotStore(e, v[1], r1));
                 break;
             case PROP_STORE:
                 if (op.stringId >= 0 && known(v[op.stringId])) {
@@ -300,10 +347,14 @@ final class Facts {
                     if (known(s.num(1))) stores.add(new Store(r0, hf.string(s.num(1), ""), r1));
                 }
                 break;
+            case ELEMENT_STORE:
+                elements.add(new Element(r0, r1));
+                break;
             case GETTER_STORE:
-                if (r2.isEmpty()) break;
                 for (Tup s : Tup.ordered(only(r1, "s"))) {
-                    if (known(s.num(1))) getters.add(new Store(r0, hf.string(s.num(1), ""), r2));
+                    if (!known(s.num(1))) continue;
+                    if (!r2.isEmpty()) getters.add(new Store(r0, hf.string(s.num(1), ""), r2));
+                    if (!r3.isEmpty()) setters.add(new Setter(r0, r3));
                 }
                 break;
             case RET:

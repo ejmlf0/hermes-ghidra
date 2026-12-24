@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)
-![Ghidra 11.x | 12.x](https://img.shields.io/badge/Ghidra-11.x%20%7C%2012.x-red.svg)
+![Ghidra 11.2–12.2](https://img.shields.io/badge/Ghidra-11.2%E2%80%9312.2-red.svg)
 ![HBC v51–v99](https://img.shields.io/badge/HBC-v51%E2%80%93v99-informational.svg)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 
@@ -19,22 +19,23 @@ A toolchain for analyzing React Native **Hermes bytecode (HBC)** in Ghidra.
 - **Decompile export**: saves pseudo-code for every function into one file.
 - **Cross-references**: defines string data and creates string, closure and call references, so Ghidra's XREFs, References To, Function Call Trees and Function Call Graph all work. Calls to functions held in an outer function's variables are resolved too.
 
-> Tool messages and the detailed guides under `docs/` are currently in Korean. This page covers everything needed to get started.
+> Tool messages and most guides under `docs/` are in Korean. This page and the [walkthrough](docs/WALKTHROUGH.en.md) cover everything needed to get started in English.
 
-## Documentation (Korean)
+## Documentation
 
 | Document | Contents |
 |---|---|
-| [Example](docs/EXAMPLE.md) | End-to-end analysis of the demo app, with screenshots |
-| [Usage guide](docs/USAGE.md) | Setup, bundle extraction, conversion, Ghidra analysis, tips, headless mode |
-| [Troubleshooting](docs/TROUBLESHOOTING.md) | Common errors and fixes |
-| [Changelog](CHANGELOG.md) | |
+| [Walkthrough](docs/WALKTHROUGH.en.md) | Open an APK, find the request signing key and rules, and check them against a real request |
+| [Example](docs/EXAMPLE.md) (Korean) | End-to-end analysis of the demo app, with screenshots |
+| [Usage guide](docs/USAGE.md) (Korean) | Setup, bundle extraction, conversion, Ghidra analysis, tips, headless mode |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) (Korean) | Common errors and fixes |
+| [Changelog](CHANGELOG.md) (Korean) | |
 
 ## Quick start
 
 ### Open directly with the extension (recommended)
 
-1. Download the zip for the **same version** of Ghidra from [Releases](https://github.com/ejmlf0/hermes-ghidra/releases), or build it: `gradle -p extension -PGHIDRA_INSTALL_DIR=<GHIDRA_HOME>` (needs Gradle, JDK 21 and Python 3; the result is in `extension/dist`).
+1. Download the zip for the **same version** of Ghidra from [Releases](https://github.com/ejmlf0/hermes-ghidra/releases). There is one for the last patch of each release line since 11.2; it also works on the other patches of that line (12.1.4 zip on 12.1.2: choose `Install Anyway`). Or build it: `gradle -p extension -PGHIDRA_INSTALL_DIR=<GHIDRA_HOME>` (needs Gradle, the JDK your Ghidra requires and Python 3; the result is in `extension/dist`).
 2. In the Ghidra project window choose **File → Install Extensions** → `+` → the zip, then restart Ghidra.
 3. Open `index.android.bundle` with **File → Import File**. The format is detected as `React Native Hermes Bytecode`; just press OK.
 
@@ -100,7 +101,7 @@ undefined8 F9_onSubmit(void)
     uVar2 = String(s__auth_login);
                     /* request */
     uVar2 = Call4(uVar7,uVar8,uVar5,uVar2,uVar6);
-                    /* ?.api */
+                    /* this.api */
     uVar2 = Call2(uVar3,uVar4,uVar2);
     return uVar2;
   }
@@ -131,6 +132,7 @@ The app shown is a dummy built from [`examples/demo_app.js`](examples/demo_app.j
 hbcconvertghidra.py                     bundle -> Ghidra package converter
 xref.py                                 cross-reference analysis (tracks registers and closure variables)
 flow.py                                 follows functions through object properties and React Native modules (used by xref.py)
+members.py                              finds the class behind this.method() and the names of async functions (used by xref.py)
 modules.py                              writes the React Native module list (modules.tsv)
 findings.py                             writes likely keys, URLs, root detection and pinning (findings.tsv)
 hbc.py                                  HBC parser/disassembler (run alone to check a bundle's version)
@@ -150,7 +152,7 @@ docs/                                   example, usage guide, troubleshooting, s
 ## Requirements
 
 - For the converter: Python 3.8+ (no extra packages). The extension does not need Python
-- Ghidra 11.x or 12.x with JDK 21 (tested on Ghidra 11.3.2 and 12.1.4)
+- Ghidra 11.2 or later with the JDK it requires (21 up to 12.1, 25 for 12.2). Tested on 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2
 
 ## How it works and limitations
 
@@ -178,9 +180,11 @@ docs/                                   example, usage guide, troubleshooting, s
 - **Calls (COMPUTED_CALL)**: `CallDirect` is exact. For `Call*`/`Construct*`, the converter follows branches and `try`/`catch` to find the functions the callee register can hold.
   - Functions held in local or outer variables: every function stored in the variable is linked. A variable that holds several functions gives several targets; above 8, no link is made.
   - Object properties and modules: for objects created in the bundle and the `exports` of React Native modules (registered with `__d`), the stored functions are followed and linked. `require(deps[k])` is linked to that module's function.
+  - `this.method()`: the class or object behind `this` is found and its method is linked. Methods of parent classes and overrides in subclasses are included as candidates. `this` in arrow functions, `bind(this)` and `this.name = function` are followed too. Methods of an object made with `new X()` and kept in another variable are still inferred by name. Only functions found in the bundle are linked, so the one actually called can be missing when an unknown function is also stored under the same name or the parent class is not found.
   - Property calls on an unknown object (`obj.foo()`): inferred by name. Names come from function names, `obj.foo = …` assignments and class methods, and a link is made only when there are at most 3 candidates, so it can point to a different function of the same name. Functions read from engine built-ins such as `Math.max` are not linked.
-  - Callbacks passed as parameters, functions read from arrays and native modules are not linked.
+  - Callbacks passed as parameters are followed only from calls made inside the function that created the callee. Callbacks passed from other functions or to global functions are missed, so the targets shown for a callback call may not be all of them. Callbacks received any other way, functions read from arrays and native modules are not linked.
   - Function names: a function with no name, or a minified one of at most two characters, is shown under the property, export or class method name it was stored as. The name found in the bundle stays in the comment above the function.
+  - Async functions: `async function login()` compiles to three functions. The outer one is shown as `login`, the one with the actual code as `login_body` and the one in between as `login_generator`. When the original name is unknown they are `async_body` or `generator_body`.
 - String references inside object/array literal buffers and calls to built-ins (`print`, `JSON.stringify`, …) are not created.
 
 </details>
@@ -207,6 +211,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
   | same bundle, v99 | 51% | 52% | 52% |
 
 - The JS of that React Native app (v96) was run in Node.js and compared with the functions actually called. Of the calls resolved through variables, properties and modules, 3,618 of 3,619 were right; of those inferred by name, 653 of 661 (99%). All 1,884 `require` calls led to the right module. Calls that never ran could not be compared.
+- After 1.13.0 added `this.method()` links, the comparison was repeated on a newly built app with the same setup (6,417 functions, v96). Of the 3,214 calls resolved through variables, properties, modules and `this`, 3,211 were right, 1 led to a different function, and 2 were missing some of the functions actually called. Of the 364 `this.method()` calls made directly in a function, 283 are linked without guessing (0 before).
 - Of the 707 modules in the same app, `modules.tsv` marks exactly the 5 hand-written ones as likely app code (`앱 후보`). In another app built mostly from libraries that are not listed (1,991 modules) it leaves 132 candidates and 9 groups (`묶음`), with all 59 hand-written modules among the candidates.
 - Libraries are recognized by exported names and by the import graph. Small ones (5 modules or fewer) stay among the candidates, and an app folder isolated from the rest of the code can become a group. These numbers come from test apps written for this purpose.
 - 15 bundles taken from the release APKs of 7 open-source apps (LNReader, PocketPal, Zeus, BlueWallet, Mattermost, Bluesky, Joplin; v76–v99, 3.5–38.5 MB, 19,000–69,000 functions) all converted with no disassembly failures. Checked against the source of 6 of them, `findings.tsv` had 152 of the 153 URLs in the bundles (the other is an XML namespace, left out on purpose) and 247 of 248 API paths. Closed-source commercial apps have not been measured.
@@ -215,7 +220,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 <details>
 <summary>Details</summary>
 
-- The extension's analysis gives the same results as the Python converter on the 48 test bundles, 4 React Native 0.76 app bundles, the 15 open-source app bundles above and 150 damaged bundles. Programs opened by the extension from the test bundles match those built by the importer (Ghidra 11.3.2 and 12.1.4).
+- The extension's analysis gives the same results as the Python converter on the 71 test bundles, 4 React Native 0.76 app bundles, 4 of the open-source app bundles above and 90 damaged bundles (1.13.0; 1.12.1 was checked on all 15). Programs opened by the extension from the test bundles match those built by the importer (Ghidra 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2).
 - slaspecs for all 31 versions pass the sleigh compilers of Ghidra 11.3.2 and 12.1.4.
 - The regression tests decompile bundles of 11 versions (v59–v99) in both Ghidra versions and check the contents.
 - `examples/demo_app.js` and `examples/sample.js`, compiled with hermesc (hermes-compiler 0.17.0, HBC v96), checked in the GUI and headless:

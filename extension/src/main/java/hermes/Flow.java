@@ -30,7 +30,7 @@ final class Flow {
         Map.of(2L, "req", 3L, "rdef", 4L, "rall", 5L, "module", 6L, "X", 7L, "deps");
     private static final int MODULE_PARAM_COUNT = 8;        // this 와 위 인자 7개
     private static final Set<String> NATIVE_TABLES = Set.of("NativeModules", "nativeModuleProxy");
-    private static final Set<String> HOLDERS = Set.of("f", "o", "X", "module");     // 속성을 저장할 수 있는 대상
+    private static final Set<String> HOLDERS = Set.of("f", "o", "p", "X", "module");     // 속성을 저장할 수 있는 대상
     /** 값 하나가 가질 수 있는 대상 수. 넘는 것은 버린다 (큰 라이브러리의 공용 함수에서 몇백 개씩 모인다) */
     private static final int MAX_TARGETS = 100;
     private static final int MAX_DEPENDENCIES = 10000;      // 손상된 번들의 터무니없는 번호를 막는다
@@ -44,6 +44,8 @@ final class Flow {
     private final Map<Long, Module> modules;
     final Map<Long, List<Long>> moduleIds = new HashMap<>();        // factory 함수 id -> 모듈 id 들
     private final Set<Long> esModules = new HashSet<>(), registries = new HashSet<>(), interop = new HashSet<>();
+    /** 함수 id -> {그 자리에서 바로 부른 함수 id, 오프셋}  (function (x) {...})(y) */
+    private final Map<Long, List<long[]>> callsOf = new HashMap<>();
     private final Map<Tup, Set<Object>> written = new HashMap<>();  // 대상 -> 저장된 속성 이름들
     final Set<Long> reexports = new TreeSet<>();                    // export * from 이 있는 모듈 id
     final Map<Tup, Set<Tup>> targets = new LinkedHashMap<>();       // 노드 -> 대상들 (넣은 순서를 지킨다)
@@ -143,6 +145,13 @@ final class Flow {
             if (f.esModule) esModules.add(m);
             if (f.stores.stream().anyMatch(s -> s.name().equals("getEnforcing"))) registries.add(m);   // TurboModuleRegistry
         });
+        for (long fid : new TreeSet<>(facts.keySet())) {
+            facts.get(fid).results.forEach((off, r) -> {
+                for (Tup v : r.callee()) {
+                    if (v.is("f")) callsOf.computeIfAbsent(v.num(1), k -> new ArrayList<>()).add(new long[] {fid, off});
+                }
+            });
+        }
         facts.forEach((fid, f) -> { if (isInterop(f)) interop.add(fid); });
         for (long fid : new TreeSet<>(facts.keySet())) {
             Facts f = facts.get(fid);
@@ -157,6 +166,10 @@ final class Flow {
             for (long off : f.results.keySet()) value(fid, Tup.of("r", off));   // 결과를 쓰지 않는 호출도 효과가 있다
             for (Facts.Call c : f.calls) for (Tup v : Tup.ordered(c.vals())) value(fid, v);
         }
+        run();
+    }
+
+    private void run() {
         while (!queue.isEmpty()) {
             Tup[] x = queue.remove(queue.size() - 1);
             for (Tup dst : copy(next.get(x[0]))) add(dst, x[1]);
@@ -219,7 +232,7 @@ final class Flow {
         if (!seen.add(node)) return node;
         Facts f = facts.get(fid);
         switch (v.kind()) {
-            case "f": case "n": case "s": case "b":
+            case "f": case "p": case "n": case "s": case "b":
                 add(node, v);
                 break;
             case "o":
@@ -228,6 +241,9 @@ final class Flow {
             case "P":
                 String param = MODULE_PARAMS.get(v.num(1));
                 if (param != null) for (long m : moduleIds.getOrDefault(fid, List.of())) add(node, Tup.of(param, m));
+                if (v.num(1) > 0 && !moduleIds.containsKey(fid)) {
+                    for (long[] c : callsOf.getOrDefault(fid, List.of())) edge(arg(c[0], c[1], v.num(1)), node);
+                }
                 break;
             case "l":
                 List<Tup> sites = new ArrayList<>(res.env(fid, v.tup(1)));
@@ -325,6 +341,8 @@ final class Flow {
             edge(field(t, name), dst);
             if (t.is("f") && (name.equals("call") || name.equals("apply") || name.equals("bind"))) {
                 add(dst, Tup.of(name, t.at(1)));
+            } else if (t.is("f") && name.equals("prototype")) {
+                add(dst, Tup.of("p", t.at(1)));
             }
         } else if (t.is("w")) {
             on(t.tup(1), m -> {
@@ -410,6 +428,16 @@ final class Flow {
             for (Tup t : of(fid, v)) if (t.is("f") || t.is("call") || t.is("apply")) out.add(t.num(1));
         }
         return out;
+    }
+
+    /** 값들이 가리키는 대상들. 아직 따라가지 않은 값은 지금 따라간다. */
+    List<Tup> reach(long fid, Collection<Tup> vals) {
+        List<Tup> nodes = new ArrayList<>();
+        for (Tup v : Tup.ordered(vals)) nodes.add(value(fid, v));
+        run();
+        Set<Tup> out = new LinkedHashSet<>();
+        for (Tup node : nodes) out.addAll(found(node));
+        return new ArrayList<>(out);
     }
 
     /** require 계열 호출이 가져오는 모듈 id 의 집합 */

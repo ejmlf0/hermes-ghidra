@@ -16,7 +16,7 @@ hbcconvertghidra.py - Hermes(HBC) 번들을 Ghidra 분석용 패키지로 한 �
     HermesImportDisasm.java   Ghidra 임포터 스크립트 (ghidra_scripts/ 에서 복사)
     out.js                    (선택) --hermes-dec-js 를 주고 hermes-dec 가 설치돼 있으면 그 디컴파일 결과
 
-외부 의존성 없음 (파이썬 표준 라이브러리 + 같은 폴더의 hbc.py, xref.py, flow.py, modules.py, findings.py).
+외부 의존성 없음 (파이썬 표준 라이브러리 + 같은 폴더의 hbc.py, xref.py, flow.py, members.py, modules.py, findings.py).
 """
 import argparse
 import json

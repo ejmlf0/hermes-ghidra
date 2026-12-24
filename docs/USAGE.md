@@ -23,7 +23,7 @@ React Native 앱의 Hermes 번들을 Ghidra에서 분석하기까지의 전체 �
 
 ### 설치
 
-1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 `ghidra_<버전>_PUBLIC_..._HermesGhidra.zip`을 받습니다. 압축은 풀지 않습니다.
+1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 `ghidra_<버전>_PUBLIC_..._HermesGhidra.zip`을 받습니다. 압축은 풀지 않습니다. 같은 버전이 없으면 앞 두 자리가 같은 것(Ghidra 12.1.2면 12.1.4용)을 받고, 설치할 때 나오는 버전 경고에서 `Install Anyway`를 누릅니다.
 2. Ghidra 프로젝트 창에서 **File → Install Extensions** → 초록 `+` → zip 선택 → OK
 3. Ghidra를 다시 시작합니다.
 
@@ -60,7 +60,7 @@ mkdir -p "$PWD/ghidra_proj"
 
 ### 확장 직접 만들기
 
-받을 zip이 없는 Ghidra 버전이면 직접 만듭니다. JDK 21, Gradle 8.5 이상, 파이썬 3.8 이상이 필요하고, 파이썬은 빌드할 때만 씁니다.
+받을 zip이 없는 Ghidra 버전이면 직접 만듭니다. 그 Ghidra가 요구하는 JDK와 Gradle(11.2~12.1은 JDK 21과 Gradle 8.5 이상, 12.2는 JDK 25와 Gradle 9.1 이상), 파이썬 3.8 이상이 필요하고, 파이썬은 빌드할 때만 씁니다.
 
 ```bash
 git clone https://github.com/ejmlf0/hermes-ghidra.git && cd hermes-ghidra
@@ -73,8 +73,8 @@ gradle -p extension -PGHIDRA_INSTALL_DIR=<GHIDRA_HOME>
 | 항목 | 버전 | 비고 |
 |---|---|---|
 | Python | 3.8 이상 | Windows는 설치 시 "Add to PATH" 체크 |
-| Ghidra | 11.x 또는 12.x (11.3.2, 12.1.4에서 검증) | |
-| JDK | 21 | Ghidra 요구사항. JRE가 아닌 JDK |
+| Ghidra | 11.2 이상 (11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2에서 검증) | |
+| JDK | 21 (Ghidra 12.2는 25) | Ghidra 요구사항. JRE가 아닌 JDK |
 
 ```bash
 git clone https://github.com/ejmlf0/hermes-ghidra.git
@@ -179,7 +179,7 @@ python hbcconvertghidra.py index.android.bundle
 | `-o <폴더>` | 출력 폴더 지정 (기본 `<번들>.ghidra`) |
 | `--hermes-dec-js` | (선택) [hermes-dec](https://github.com/P1sec/hermes-dec)가 따로 설치돼 있으면 그 디컴파일 결과 `out.js`도 만듭니다. 없어도 모든 기능이 동작합니다 |
 
-변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`, `flow.py`, `modules.py`, `findings.py`). 함수 6,282개짜리 React Native 앱 번들 변환이 7초 정도 걸립니다.
+변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`, `flow.py`, `members.py`, `modules.py`, `findings.py`). 함수 6,282개짜리 React Native 앱 번들 변환이 7초 정도 걸립니다.
 
 산출물:
 
@@ -269,7 +269,7 @@ python hbcconvertghidra.py index.android.bundle
   - `literal:` 객체·배열 리터럴 내용 (하드코딩 설정, 경로 목록 등)
   - `assigned as:` 이름 없는 함수가 대입된 속성 이름 (`Session.prototype.login = function(){}` → `.login`). 이 이름이 함수 라벨로도 쓰입니다
 - **EOL 주석**: `-> closures: #8:anon_8 ...` 이 함수가 만드는 하위 함수
-- **문자열 데이터**: 문자열 저장소의 모든 문자열이 `ds` 데이터로 정의됩니다. **Window → Defined Strings**로 전체 목록을 볼 수 있습니다
+- **문자열 데이터**: 문자열 저장소의 문자열이 `ds` 데이터로 정의됩니다. **Window → Defined Strings**에서 볼 수 있습니다. Hermes는 다른 문자열의 일부와 같은 문자열을 따로 저장하지 않아(`signingSecret`이 더 긴 문자열 안에 있는 경우) 그런 문자열은 이 목록에 나오지 않습니다. 전체는 `out.hasm`에서 찾습니다
 - **상호참조**:
   - 명령 오퍼랜드에 `offset s_/auth/login_...`처럼 문자열이 연결되고, 오른쪽에 값(`= "/auth/login"`)이 표시됩니다
   - 호출 명령에 `r6=>F2_request`처럼 대상 함수가 표시됩니다

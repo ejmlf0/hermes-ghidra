@@ -3,6 +3,7 @@ package hermes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -237,6 +238,15 @@ final class Findings {
         return i;
     }
 
+    /** async 함수가 나뉜 조각(login_generator, login_body)이고, 이름이 같은 겉 함수나 본문이 따로 나오는가. */
+    private static boolean isAsyncPart(String label, Set<String> labels) {
+        int cut = label.lastIndexOf('_');
+        if (cut < 0) return false;
+        String name = label.substring(0, cut), part = label.substring(cut + 1);
+        return part.equals("body") && labels.contains(name)
+            || part.equals("generator") && (labels.contains(name) || labels.contains(name + "_body"));
+    }
+
     /**
      * 라이브러리로 알아본 코드는 뒤에, 같은 분류에서는 앱 코드부터.
      * 앱의 독립된 폴더도 "묶음"이 될 수 있어서, 묶음은 앱 코드와 함께 앞에 둔다.
@@ -245,13 +255,15 @@ final class Findings {
         Map<Long, Long> moduleOf = new HashMap<>();
         a.modules.forEach((m, x) -> { for (long f : a.moduleFunctions(x.function())) moduleOf.put(f, m); });
         Map<Key, Found> found = new LinkedHashMap<>();
+        Set<String> labels = new HashSet<>();
+        for (Analysis.Meta f : a.metas) labels.add(f.label);
         for (Analysis.Meta f : a.metas) {
             long fid = f.func.id;
             Long m = moduleOf.get(fid);
             boolean app = m == null || modules.kinds.get(m).name().equals(Modules.APP);
             String kind = m != null ? modules.kinds.get(m).name() : a.modules.isEmpty() ? "" : OUTSIDE;
             At at = new At(section(kind), kind, m);
-            add(found, matchName(f.label), f.label, fid, at);
+            if (!isAsyncPart(f.label, labels)) add(found, matchName(f.label), f.label, fid, at);
             for (Use u : usedStrings(a.codes.getOrDefault(fid, List.of()))) {
                 String s = a.hf.string(u.string, "");
                 add(found, u.onlyName ? matchKey(s) : matchValue(s, u.name, app), s, fid, at);

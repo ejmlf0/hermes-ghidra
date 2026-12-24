@@ -442,7 +442,7 @@ undefined8 F9_onSubmit(void)
     uVar2 = String(s__auth_login);
                     /* request */
     uVar2 = Call4(uVar7,uVar8,uVar5,uVar2,uVar6);
-                    /* ?.api */
+                    /* this.api */
     uVar2 = Call2(uVar3,uVar4,uVar2);
     return uVar2;
   }

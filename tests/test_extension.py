@@ -109,6 +109,11 @@ class Extension(unittest.TestCase):
                            + list(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return r.stdout.decode("utf-8", "replace")
 
+    def test_no_analysis_prompt(self):
+        """로더의 뒤처리가 불렸는지. 메서드 모양이 Ghidra 버전과 어긋나면 오류 없이 불리지 않는다."""
+        log = self.headless("prompt", FIXTURES[:1], "-noanalysis", "-postScript", "HermesAskToAnalyze.java")
+        self.assertIn("ask to analyze: false", log, log[-3000:])
+
     def test_loader_equals_importer(self):
         """로더로 바로 열고 자동 분석까지 한 프로그램과, 변환한 뒤 Raw Binary 와 임포터 스크립트로 만든 프로그램이 같다."""
         loaded, reports = self.folder("loaded"), self.folder("reports")

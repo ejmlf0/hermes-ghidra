@@ -40,7 +40,7 @@ final class Op {
     enum Act {
         NONE, MOV, CLOSURE, STRING, NUMBER, DOUBLE, GLOBAL, PARAM, PROP_LOAD, INDEX_LOAD, NEW_OBJECT, NEW_ARRAY, CALL,
         ENV_LOAD, NEW_ENV, ENV_OUTER, ENV_PARENT, ENV_OF_CLOSURE, ENV_STORE, PROP_STORE, SLOT_STORE, VAL_STORE,
-        GETTER_STORE, RET
+        ELEMENT_STORE, GETTER_STORE, RET, THIS, COERCE_THIS, SELECT_THIS, NEW_TARGET, NEW_WITH_PARENT
     }
 
     final String name;
@@ -48,7 +48,7 @@ final class Op {
     final int size;                 // opcode 를 뺀 길이
     final int[] regs;               // 레지스터 오퍼랜드의 번호들
     final int stringId, functionId; // 첫 string_id, function_id 오퍼랜드. 없으면 -1
-    final boolean closure, classOp, call, anyCall, end, isSwitch, hasDst, readsDst, topLevelEnv, byVal;
+    final boolean closure, classOp, derivedClass, generator, call, anyCall, end, isSwitch, hasDst, readsDst, topLevelEnv, byVal;
     final int[][] extra;
     final Integer frameCall;
     final Act act;
@@ -71,6 +71,8 @@ final class Op {
         functionId = fid;
         closure = starts(CLOSURE_OPS);
         classOp = starts("CreateBaseClass", "CreateDerivedClass");
+        derivedClass = starts("CreateDerivedClass");
+        generator = is("CreateGenerator", "CreateGeneratorLongIndex");
         anyCall = starts("Call", "Construct");
         call = anyCall && !starts("CallDirect", "CallBuiltin", "CallRequire");
         end = END_OPS.contains(name);
@@ -94,6 +96,11 @@ final class Op {
         if (is("LoadParam", "LoadParamLong")) return Act.PARAM;
         if (starts("GetById", "TryGetById")) return Act.PROP_LOAD;
         if (is("GetByVal", "GetByIndex")) return Act.INDEX_LOAD;
+        if (is("LoadThisNS", "CreateThisForSuper")) return Act.THIS;
+        if (is("CoerceThisNS")) return Act.COERCE_THIS;
+        if (is("SelectObject")) return Act.SELECT_THIS;
+        if (is("GetNewTarget")) return Act.NEW_TARGET;
+        if (is("NewObjectWithParent")) return Act.NEW_WITH_PARENT;
         if (starts("NewObject")) return Act.NEW_OBJECT;
         if (starts("NewArray")) return Act.NEW_ARRAY;
         if (call) return Act.CALL;
@@ -110,6 +117,7 @@ final class Op {
         }
         if (starts("PutOwnBySlotIdx")) return Act.SLOT_STORE;
         if (starts("PutByVal", "PutOwnByVal", "DefineOwnByVal") && regs.length >= 3) return Act.VAL_STORE;
+        if (starts("PutOwnByIndex", "DefineOwnByIndex", "DefineOwnInDenseArray")) return Act.ELEMENT_STORE;
         if (is("PutOwnGetterSetterByVal", "DefineOwnGetterSetterByVal")) return Act.GETTER_STORE;
         if (is("Ret")) return Act.RET;
         return Act.NONE;

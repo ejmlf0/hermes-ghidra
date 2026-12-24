@@ -10,6 +10,7 @@ Babel 이 넣는 _interopRequireDefault, Object.defineProperty(exports, 이름, 
 값(노드)마다 가질 수 있는 구체적인 대상의 집합을 구하고, 대상이 늘면 이어진 노드로 퍼뜨린다. 대상은 튜플이다.
     ("f", 함수 id)                  함수
     ("o", 함수 id, 오프셋)          그 명령이 만든 객체
+    ("p", 함수 id)                  그 클래스의 prototype
     ("n", 수)  ("s", 문자열 id)     상수
     ("req"|"rdef"|"rall"|"module"|"X"|"deps", 모듈 id)   모듈 함수가 받는 인자 (X = exports)
     ("w", 노드)                     interopRequireDefault 가 감싼 모듈
@@ -25,7 +26,7 @@ MAX_DEPENDENCIES = 10000            # 손상된 번들의 터무니없는 번호
 MAX_NAME_DEPTH = 6                  # 호출 이름을 만들 때 거슬러 올라가는 단계
 MAX_NAME_LEN = 120
 MAX_TARGETS = 100                   # 값 하나가 가질 수 있는 대상 수. 넘는 것은 버린다 (큰 라이브러리의 공용 함수에서 몇백 개씩 모인다)
-HOLDERS = ("f", "o", "X", "module")     # 속성을 저장할 수 있는 대상
+HOLDERS = ("f", "o", "p", "X", "module")     # 속성을 저장할 수 있는 대상
 
 
 def _dependencies(f, vals):
@@ -82,6 +83,12 @@ class Flow:
             name == "getEnforcing" for _, name, _ in facts[fid].stores)}    # TurboModuleRegistry
         self.written = {}                       # 대상 -> {저장된 속성 이름: None}
         self.reexports = set()                  # export * from 이 있는 모듈 id
+        self.calls_of = {}                      # 함수 id -> [(그 자리에서 바로 부른 함수 id, 오프셋)]  (function (x) {...})(y)
+        for fid in sorted(facts):
+            for off, (callee, _) in facts[fid].results.items():
+                for v in callee:
+                    if v[0] == "f":
+                        self.calls_of.setdefault(v[1], []).append((fid, off))
         self.interop = {fid for fid, f in facts.items() if self._is_interop(f)}
         self.targets = {}                       # 노드 -> {대상: None}  (넣은 순서를 지켜 결과가 늘 같다)
         self._next, self._watch, self._queue, self._seen = {}, {}, [], set()
@@ -168,13 +175,16 @@ class Flow:
         if not self._once(node):
             return node
         f, kind = self.facts[fid], v[0]
-        if kind in ("f", "n", "s", "b"):
+        if kind in ("f", "p", "n", "s", "b"):
             self._add(node, v)
         elif kind == "o":
             self._add(node, ("o", fid, v[1]))
         elif kind == "P" and v[1] in MODULE_PARAMS:
             for m in self.module_ids.get(fid, ()):
                 self._add(node, (MODULE_PARAMS[v[1]], m))
+        if kind == "P" and v[1] > 0 and fid not in self.module_ids:
+            for caller, off in self.calls_of.get(fid, ()):
+                self._edge(self._arg(caller, off, v[1]), node)
         elif kind == "l":
             for site in sorted(self.res.env(fid, v[1])):
                 self._edge(self._slot(site, v[2]), node)
@@ -254,6 +264,8 @@ class Flow:
             self._edge(self._field(t, name), dst)
             if t[0] == "f" and name in ("call", "apply", "bind"):
                 self._add(dst, (name, t[1]))
+            elif t[0] == "f" and name == "prototype":
+                self._add(dst, ("p", t[1]))
         elif t[0] == "w":
             def unwrap(m):
                 if name != "default" or m[0] != "X" or m[1] in self.es_modules:
@@ -326,6 +338,12 @@ class Flow:
     def functions(self, fid, vals):
         """값들이 가리키는 함수 id 의 집합. f.call 과 f.apply 는 f 를 부르는 것으로 본다."""
         return {t[1] for v in vals for t in self.targets.get(("value", fid, v), ()) if t[0] in ("f", "call", "apply")}
+
+    def reach(self, fid, vals):
+        """값들이 가리키는 대상들. 아직 따라가지 않은 값은 지금 따라간다."""
+        nodes = [self._value(fid, v) for v in _ordered(vals)]
+        self._run()
+        return list(dict.fromkeys(t for node in nodes for t in self.targets.get(node, ())))
 
     def required(self, fid, ins, vals):
         """require 계열 호출이 가져오는 모듈 id 의 집합."""
