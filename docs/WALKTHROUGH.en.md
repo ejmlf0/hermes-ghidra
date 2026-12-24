@@ -17,7 +17,7 @@ Authorization: Bearer demo-token
 {"to":"jiwoo","amount":50000}
 ```
 
-Screens and output are from Ghidra 12.1.4 and version 1.12.1 of the extension. The extension's messages and categories are in Korean, and this page explains the ones you need.
+Screens and output are from Ghidra 12.1.4 and version 1.13.0 of the extension. The extension's messages and categories are in Korean, and this page explains the ones you need.
 
 ## 1. Set up
 
@@ -49,19 +49,19 @@ Click OK if Format is `React Native Hermes Bytecode` and Language is `Hermes:LE:
 
 ![Import dialog](images/16_walkthrough_import.png)
 
-In the results window, check under `Additional Information` that no function failed to disassemble (`실패=0` means 0 failures). The last line counts the findings: 1 key or secret, 2 URLs, 3 paths, 3 root or hook detection items and 1 certificate pinning item.
+In the results window, check under `Additional Information` that no function failed to disassemble (`실패=0` means 0 failures). The last line counts the findings: 1 key or secret, 2 URLs, 3 paths, 5 root or hook detection items and 1 certificate pinning item.
 
 ```
 [+] 디스어셈블: 성공=4557 실패=0
 ...
-[+] 먼저 볼 것: 키·비밀값 1, URL 2, 경로 3, 루팅·후킹 탐지 3, 인증서 고정 1 (Bookmarks 창의 Hermes Findings)
+[+] 먼저 볼 것: 키·비밀값 1, URL 2, 경로 3, 루팅·후킹 탐지 5, 인증서 고정 1 (Bookmarks 창의 Hermes Findings)
 ```
 
 Double-click `index.android.bundle` in the project window to open it in the CodeBrowser.
 
 ## 3. Start with the findings
 
-Open **Window → Bookmarks** and type `Findings` in the filter. The 4,557 functions are reduced to 8 rows. Click a row to go to its function. Avoid double-clicking the Description column, which starts editing the text instead.
+Open **Window → Bookmarks** and type `Findings` in the filter. The 4,557 functions are reduced to 10 rows. Click a row to go to its function. Avoid double-clicking the Description column, which starts editing the text instead.
 
 ![Bookmarks filtered by Findings](images/17_walkthrough_findings.png)
 
@@ -70,7 +70,7 @@ Open **Window → Bookmarks** and type `Findings` in the filter. The 4,557 funct
 | `DEMO-SIGNING-SECRET-NOT-REAL-0001` (`키·비밀값`, key or secret) | A secret candidate. The comment above the function shows that the property is named `signingSecret` |
 | `https://api.shop.example.com/v1`, `http://staging.shop.example.com:8080` | Production and staging servers. Staging uses plain HTTP |
 | `/auth/login`, `/transfer` (`경로`, path) | The functions that send requests |
-| `isRooted`, `/system/xbin/su`, `/data/adb/magisk` and others (`루팅·후킹 탐지`, root or hook detection) | Root detection |
+| `isRooted`, `/system/xbin/su`, `/data/adb/magisk` and others (`루팅·후킹 탐지`, root or hook detection) | Root detection. `isRooted_generator` and `isRooted_body` are pieces of the same `async` function (step 7) |
 | `sha256/AAAA...` (`인증서 고정`, certificate pinning) | A pin candidate |
 
 You have what looks like the signing key, but the key alone is not enough. You also need to know **which values are signed, and in what order**.
@@ -83,7 +83,7 @@ Start from the function that sends the transfer.
 
 1. In Bookmarks, click the `/transfer` row. The **Decompile** window contains the comment `/* module_480.api.post */`. The request is sent by `post` of the `api` object that module 480 exports.
 2. Press `G` and enter `F4542_module_480` to go to that module. To find a function number, type `module_480` in the bookmark filter. The `requires` line of the comment includes module 481, which holds the key.
-3. Functions inside a module usually have the numbers right after the module function. The next module is `F4550`, so `F4543` to `F4549` belong to this one. Open **Window → Functions** and type `F454` in the filter. You will see `F4545_setToken` and `F4546_sign`.
+3. Functions inside a module usually have the numbers right after the module function. The next module is `F4550`, so `F4543` to `F4549` belong to this one. Open **Window → Functions** and type `F454` in the filter. You will see `F4545_setToken`, `F4546_sign` and `F4548_post_body`.
 4. Click `F4546_sign`.
 
 The **Decompile** window shows:
@@ -96,7 +96,7 @@ The **Decompile** window shows:
   PutOwnByIndex(uVar3,uVar1,0);
   ...                                   // LoadParam(2), (3) and (4) go to indexes 1, 2 and 3
   uVar2 = GetById(uVar3,s_join);
-  uVar1 = String(s__n);
+  uVar1 = String(s_\n);
                     /* ?.join */
   uVar4 = Call2(uVar2,uVar3,uVar1);
   ...
@@ -110,14 +110,14 @@ The **Decompile** window shows:
 Read it from the top:
 
 1. Four arguments are placed in an array.
-2. They are joined with a newline. `s__n` is `\n`. Characters that are not allowed in a label become `_`, and the `strings:` line above the function shows the real value.
+2. They are joined with a newline. `s_\n` is the newline string. In pseudocode saved to a file it appears as `s__n`, because characters that are not allowed in a label become `_`. The `strings:` line above the function shows the real value.
 3. `config.signingSecret` and the joined string are passed to the native module function `ShopCrypto.hmacSha256`. The comment above the call gives its name.
 
 The signature is `HMAC-SHA256(signingSecret, arg1 \n arg2 \n arg3 \n arg4)`. Next, find out what the four arguments are.
 
 ## 5. Identify the signed values
 
-Look at the caller of `sign`. In the same module, `F4548` adds `X-Signature` and sends the request.
+Look at the caller of `sign`. In the **Listing** window, click the `F4546_sign` label and press `Ctrl+Shift+F`. There are two references. `COMPUTED_CALL` is the call, and clicking it takes you to `F4548_post_body`, which adds `X-Signature` and sends the request.
 
 > **Searching by string:** if you do not know a name, the reliable way is to save all pseudocode with `HermesExportDecomp.java` and search the file for `s_X_Signature` or `s_signingSecret`. Ghidra's Defined Strings window does not list strings that share storage with another string, and `signingSecret` in this bundle is one of them.
 
@@ -132,7 +132,7 @@ Look at the caller of `sign`. In the same module, `F4548` adds `X-Signature` and
   uVar5 = Call2(uVar5,uVar8,uVar2);
   uVar2 = GetById(uVar10,s_sign);
   uVar8 = String(s_POST);
-                    /* ?.sign */
+                    /* -> F4546_sign */
   uVar2 = Call(uVar2,uVar10,uVar8,uVar4,uVar9,uVar5);
 ```
 
@@ -168,11 +168,11 @@ This matches the captured `X-Signature`. You can now change the body and attach 
 
 ## 7. Check two more findings
 
-**Transfer limit.** The function that uses `/transfer` (`F4555`) calls `F4552_validateAmount` before sending. That function compares the amount and returns `LIMIT_EXCEEDED` without asking the server. The limit is in an outer variable, and the value `1000000` is visible in the module function `F4551_module_482`. The bundle cannot tell you whether the server also checks the limit. In an environment you are allowed to test, send an amount over the limit with a valid signature.
+**Transfer limit.** The function that uses `/transfer` (`F4555_transfer_body`) calls `F4552_validateAmount` before sending. That function compares the amount and returns `LIMIT_EXCEEDED` without asking the server. The limit is in an outer variable, and the value `1000000` is visible in the module function `F4551_module_482`. The bundle cannot tell you whether the server also checks the limit. In an environment you are allowed to test, send an amount over the limit with a valid signature.
 
-**Root detection.** The real code of `isRooted` is in `F89`. It checks three paths, one at a time, with `NativeModules.FileCheck.exists`. The result is used only inside the app, so a hook that returns `false` bypasses it.
+**Root detection.** The real code of `isRooted` is in `F89_isRooted_body`. It checks three paths, one at a time, with `NativeModules.FileCheck.exists`. The result is used only inside the app, so a hook that returns `false` bypasses it.
 
-> **Reading `async` functions:** `F86_isRooted` does not contain the function body, because Babel splits an `async` function into several pieces. Follow the functions it creates, such as `CreateGenerator(…, fn_F89…)`, to reach the body. Inside it, each `SaveGenerator()` is an `await` in the original code.
+> **Reading `async` functions:** `F86_isRooted` does not contain the function body, because Babel splits an `async` function into several pieces. The function whose name ends in `_body` has the real code, and the one ending in `_generator` only creates it. Inside the body, each `SaveGenerator()` is an `await` in the original code.
 
 ## 8. Write it up
 
@@ -181,7 +181,7 @@ This matches the captured `X-Signature`. You can now change the body and attach 
 | The request signing key is in the app | `signingSecret` in `F4550_module_481`, signature reproduced in step 6 | Do not ship a shared secret. If signing is needed, issue a key per user at login and keep it in the device key store |
 | The transfer limit is checked in the app | `F4552_validateAmount` | Check the limit on the server. Until the server is tested, report it as "needs confirmation" |
 | The staging address is in the production app | `stagingUrl` in `F4550_module_481` | Remove it from release builds and block outside access |
-| Root detection is decided only in the app | `F89` | Do not rely on it alone. Combine it with checks on the server |
+| Root detection is decided only in the app | `F89_isRooted_body` | Do not rely on it alone. Combine it with checks on the server |
 
 A signature can stop a request from being changed in transit. If the key is in the app, anyone who has the app can create valid signatures.
 
