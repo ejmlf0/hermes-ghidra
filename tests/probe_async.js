@@ -20,6 +20,10 @@ var regenerator = {
     var _ref = asyncToGenerator(function* (row) { yield row; return "in-save"; });
     return function save(row) { return _ref.apply(this, arguments); };
   }();
+  var isRooted = function () {
+    var _ref2 = asyncToGenerator(function* () { yield 1; return "in-root"; });
+    return function isRooted() { return _ref2.apply(this, arguments); };
+  }();
   function* count() { yield "in-count"; }
   var api = {
     to_sign: function api_sign() { return 1; },
@@ -41,5 +45,5 @@ var regenerator = {
   api.on_tap = asyncToGenerator(function* () { yield "in-tap"; });
   var other = { to_sign: function () { return 2; } }, third = { to_sign: function () { return 3; } };
   var more = { to_sign: function () { return 4; } };
-  this.keep = [login, save, count, api, other, third, more];
+  this.keep = [login, save, isRooted, count, api, other, third, more];
 }).call(this);

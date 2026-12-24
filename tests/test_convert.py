@@ -253,7 +253,7 @@ class Xref(unittest.TestCase):
         """Babel 이 바꾼 async 함수의 본문에 원래 이름이 붙고, 그 안의 this 도 이어진다."""
         for meta, _ in self.each("probe_async_v*.hbc"):
             labels = {f["label"] for f in meta["functions"]}
-            self.assertLessEqual({n + part for n in ("login", "save", "send", "mixed", "on_tap")
+            self.assertLessEqual({n + part for n in ("login", "save", "isRooted", "send", "mixed", "on_tap")
                                   for part in ("_generator", "_body")} | {"count_body", "old_body"}, labels)
             self.assertFalse([n for n in labels if n.startswith(("?anon", "_callee"))])
             got = self.linked(meta)
@@ -382,6 +382,15 @@ class Xref(unittest.TestCase):
                     ("앱 후보", "루팅·후킹 탐지", "/sbin/su", "21"),
                     ("라이브러리 (react-native)", "URL", "https://library.example/", "32")])
                 self.assertRegex(rows[0][4], r"^F\d+_module_21$")
+
+    def test_findings_name_async_function_once(self):
+        """async 함수가 여러 조각으로 나뉘어도 먼저 볼 것에는 겉 함수 하나만 나온다."""
+        for p in sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_async_v*.hbc"))):
+            with self.subTest(file=os.path.basename(p)), tempfile.TemporaryDirectory() as d:
+                self.assertEqual(convert(p, d).returncode, 0)
+                with open(os.path.join(d, "findings.tsv"), encoding="utf-8-sig") as fp:
+                    rows = [line.rstrip("\n").split("\t") for line in fp][1:]
+                self.assertEqual([r[2] for r in rows], ["isRooted"])
 
     def test_findings_skip_labels_and_assets(self):
         """번역문, 언어 코드, 자리 표시, 그림 파일의 해시는 키 목록에 넣지 않고, 이름으로 쓴 주소는 넣는다."""

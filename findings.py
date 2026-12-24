@@ -141,6 +141,12 @@ def match_key(text):
     return match_name(text)
 
 
+def _is_async_part(label, labels):
+    """async 함수가 나뉜 조각(login_generator, login_body)이고, 이름이 같은 겉 함수나 본문이 따로 나오는가."""
+    name, _, part = label.rpartition("_")
+    return part == "body" and name in labels or part == "generator" and (name in labels or name + "_body" in labels)
+
+
 def _used_strings(hf, code):
     """함수 하나가 쓰는 문자열. (문자열 번호, 그것을 담는 속성 이름 또는 None, 이름으로만 쓰는지)"""
     def text(i):
@@ -200,12 +206,13 @@ def collect(hf, funcs, codes, xrefs, kinds):
             row["clues"][hit[1]] = None
         row["at"].setdefault(fid, (_section(kind), kind, m))
 
+    labels = {f["label"] for f in funcs}
     for f in funcs:
         fid = f["id"]
         m = module_of.get(fid)
         app = m is None or kinds[m][0] == APP
         named = match_name(f["label"] or "")
-        if named:
+        if named and not _is_async_part(f["label"], labels):
             add(named, f["label"], fid)
         seen = set()
         for use in _used_strings(hf, codes.get(fid, ())):
