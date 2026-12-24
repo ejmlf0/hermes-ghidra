@@ -143,6 +143,17 @@ class Extension(unittest.TestCase):
                 self.assertNotIn("\nfailed ", a)
                 first = next((x for x in zip(a.split("\n"), b.split("\n")) if x[0] != x[1]), None)
                 self.assertTrue(a == b, first)
+                self.check_strings(os.path.basename(f), a)
+
+    def check_strings(self, name, dump):
+        """다른 문자열 안에 든 것까지 모든 문자열이 데이터로 정의되고, 문자열 참조는 정의된 문자열의 시작을 가리킨다."""
+        meta = read(os.path.join(self.python, name), "hermes_ghidra.json")
+        units = {m[1]: int(m[2]) for m in re.finditer(r"^unit (\w+:\w+) (\d+) (?:ds|unicode) ", dump, re.M)}
+        sizes = collections.Counter(size for _, size, _ in {tuple(v) for v in meta["strings_table"].values()})
+        self.assertEqual(collections.Counter(units.values()), sizes)
+        used = set(re.findall(r" ->(\w+:\w+) READ ", dump))
+        self.assertTrue(used)
+        self.assertLessEqual(used, set(units))
 
     def test_other_files(self):
         """Hermes 번들이 아니거나 지원하지 않는 버전이면 이 로더를 쓰지 않는다."""

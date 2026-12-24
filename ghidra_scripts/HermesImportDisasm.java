@@ -18,6 +18,7 @@ import ghidra.program.model.data.StringDataType;
 import ghidra.program.model.data.UnicodeDataType;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.mem.Memory;
+import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.ReferenceManager;
 import ghidra.program.model.listing.Function;
@@ -31,13 +32,16 @@ import com.google.gson.JsonParser;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.listing.CodeUnit;
+import ghidra.program.model.listing.Data;
 import ghidra.program.model.listing.ProgramContext;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -226,12 +230,12 @@ public class HermesImportDisasm extends GhidraScript {
         int sOk = 0, sFail = 0;
         if (root.has("strings_table")) {
             // 긴 문자열부터 정의: Hermes 는 문자열 저장소에서 겹치는 부분 문자열을 공유하므로,
-            // 짧은 문자열이 긴 문자열 안에 들어가 있으면 그 안쪽 주소를 가리키는 참조만 만든다.
+            // 긴 문자열 안에 든 짧은 문자열은 그 자리에 정의할 수 없다. 따로 만든 블록에 옮겨 정의한다.
             List<Map.Entry<String, JsonElement>> entries =
                 new ArrayList<>(root.getAsJsonObject("strings_table").entrySet());
             entries.sort((x, y) -> Integer.compare(y.getValue().getAsJsonArray().get(1).getAsInt(),
                                                    x.getValue().getAsJsonArray().get(1).getAsInt()));
-            int shared = 0;
+            List<SharedString> inside = new ArrayList<>();
             for (Map.Entry<String, JsonElement> e : entries) {
                 monitor.checkCancelled();
                 JsonArray v = e.getValue().getAsJsonArray();
@@ -242,9 +246,11 @@ public class HermesImportDisasm extends GhidraScript {
                 Address a = base.add(off);
                 strAddr.put(Long.parseLong(e.getKey()), a);
                 DataType dt = utf16 ? UnicodeDataType.dataType : StringDataType.dataType;
-                if (getDataContaining(a) != null && getDataContaining(a).isDefined()
-                        || getDataContaining(a.add(size - 1)) != null && getDataContaining(a.add(size - 1)).isDefined()) {
-                    shared++;
+                Data first = getDataContaining(a), last = getDataContaining(a.add(size - 1));
+                if (first != null && first.isDefined() || last != null && last.isDefined()) {
+                    if (first == null || !first.getAddress().equals(a) || first.getLength() != size) {
+                        inside.add(new SharedString(Long.parseLong(e.getKey()), a, size, dt));
+                    }
                     continue;
                 }
                 try {
@@ -256,7 +262,9 @@ public class HermesImportDisasm extends GhidraScript {
                     sFail++;
                 }
             }
-            println("[+] 문자열 데이터: 정의=" + sOk + " 공유(다른 문자열 안)=" + shared + " 실패=" + sFail);
+            int copied = defineShared(inside, strAddr, base.add(((span >> 12) + 1) << 12));
+            println("[+] 문자열 데이터: 정의=" + sOk + " 공유(다른 문자열 안, " + SHARED_BLOCK + " 블록에 정의)=" + copied
+                + " 실패=" + (sFail + inside.size() - copied));
         }
 
         // 4) 상호참조
@@ -334,6 +342,51 @@ public class HermesImportDisasm extends GhidraScript {
         }
         println("[+] 디컴파일러 주석: 리터럴=" + lits + " 따라가 찾은 호출=" + vars + " 호출 이름=" + named);
         println("[+] 완료.");
+    }
+
+    private static final String SHARED_BLOCK = "shared_strings";
+    private static final long MAX_SHARED_BYTES = 64 << 20;      // 일부러 겹쳐 만든 번들에서 메모리를 다 쓰지 않게 한다
+
+    private record SharedString(long id, Address at, int size, DataType type) { }
+
+    /**
+     * 다른 문자열 안에 든 문자열을 파일 뒤의 블록에 복사해 정의한다. Defined Strings 에 나오고 참조도 그 문자열에 모인다.
+     * strAddr 를 새 주소로 바꾸고, 원래 자리로 가는 참조를 단다. 반환: 정의한 수
+     */
+    private int defineShared(List<SharedString> strings, Map<Long, Address> strAddr, Address start) throws Exception {
+        List<SharedString> fit = new ArrayList<>();
+        long total = 0;
+        strings.sort(Comparator.comparingInt(SharedString::size).thenComparingLong(SharedString::id));
+        for (SharedString s : strings) {
+            if (total + s.size + 1 > MAX_SHARED_BYTES) break;
+            total += s.size + (s.size & 1);                     // UTF-16 은 짝수 주소에 둔다
+            fit.add(s);
+        }
+        if (fit.isEmpty()) return 0;
+        fit.sort(Comparator.comparingLong(SharedString::id));
+        byte[] bytes = new byte[(int) total];
+        int pos = 0;
+        for (SharedString s : fit) {
+            currentProgram.getMemory().getBytes(s.at, bytes, pos, s.size);
+            pos += s.size + (s.size & 1);
+        }
+        MemoryBlock block = currentProgram.getMemory().createInitializedBlock(SHARED_BLOCK, start,
+            new ByteArrayInputStream(bytes), total, monitor, false);
+        block.setPermissions(true, false, false);
+        block.setComment("다른 문자열과 저장 공간을 함께 쓰는 문자열의 사본. 번들 파일에는 없는 영역");
+        ReferenceManager rm = currentProgram.getReferenceManager();
+        int n = 0;
+        pos = 0;
+        for (SharedString s : fit) {
+            monitor.checkCancelled();
+            Address a = start.add(pos);
+            pos += s.size + (s.size & 1);
+            DataUtilities.createData(currentProgram, a, s.type, s.size, DataUtilities.ClearDataMode.CLEAR_ALL_UNDEFINED_CONFLICT_DATA);
+            rm.addMemoryReference(a, s.at, RefType.DATA, SourceType.USER_DEFINED, CodeUnit.MNEMONIC);
+            strAddr.put(s.id, a);
+            n++;
+        }
+        return n;
     }
 
     private int switches = 0, catches = 0;
