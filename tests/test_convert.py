@@ -212,6 +212,54 @@ class Xref(unittest.TestCase):
                    if kind == "c" and f["offset"] <= a < f["offset"] + f["size"]}
             self.assertEqual(got, {"to_other"})
 
+    def linked(self, meta):
+        """{부르는 함수의 이름: 변수나 속성을 따라가 이은 대상들의 이름}"""
+        fns, got = {f["id"]: f for f in meta["functions"]}, {}
+        for a, ts in meta["var_calls"]:
+            for f in fns.values():
+                if f["offset"] <= a < f["offset"] + f["size"]:
+                    got.setdefault(f["label"], set()).update(fns[t]["label"] for t in ts)
+        return got
+
+    def test_this_methods(self):
+        """this.메서드() 가 같은 이름의 다른 함수가 아니라 그 클래스와 객체의 메서드로 이어진다."""
+        for meta, _ in self.each("probe_this_v*.hbc"):
+            got = self.linked(meta)
+            self.assertNotIn("unknown", got)
+            for caller, targets in {
+                    "Base": {"base_init"}, "base_run": {"base_name", "derived_name"}, "static_run": {"static_make"},
+                    "use_field": {"field_fn"}, "field_fn": {"base_run"}, "derived_tap": {"base_run"},
+                    "in_arrow": {"base_init"}, "in_bind": {"derived_name"}, "Old": {"old_run"}, "old_run": {"old_name"},
+                    "whole_start": {"whole_run"}, "table_start": {"table_run"}, "get size": {"table_run"}}.items():
+                self.assertEqual(got.get(caller), targets, caller)
+
+    def test_this_in_native_classes(self):
+        for meta, _ in self.each("probe_native_v*.hbc"):
+            fns, first = {f["id"]: f for f in meta["functions"]}, {}
+            for f in meta["functions"]:         # 같은 이름의 함수는 id 가 작은 쪽이 Base 의 것이다
+                first.setdefault(f["label"], f["id"])
+            callers = {}
+            for a, ts in meta["var_calls"]:
+                f = next(f for f in fns.values() if f["offset"] <= a < f["offset"] + f["size"])
+                if [fns[t]["label"] for t in ts] == ["to_run"]:
+                    self.assertEqual(ts, [first["to_run"]])
+                    callers[f["id"]] = f["label"]
+            self.assertLessEqual({"on_tap", "send_body"}, set(callers.values()))
+            self.assertEqual(len(callers), 4)   # 위의 둘과 size 의 getter, setter
+            labels = {f["label"] for f in fns.values()}
+            self.assertLessEqual({"login", "login_generator", "login_body", "send", "send_generator", "send_body"}, labels)
+
+    def test_async_names(self):
+        """Babel 이 바꾼 async 함수의 본문에 원래 이름이 붙고, 그 안의 this 도 이어진다."""
+        for meta, _ in self.each("probe_async_v*.hbc"):
+            labels = {f["label"] for f in meta["functions"]}
+            self.assertLessEqual({n + part for n in ("login", "save", "send", "mixed", "on_tap")
+                                  for part in ("_generator", "_body")} | {"count_body", "old_body"}, labels)
+            self.assertFalse([n for n in labels if n.startswith(("?anon", "_callee"))])
+            got = self.linked(meta)
+            for caller in ("send_body", "old_body", "mixed_body"):
+                self.assertEqual(got.get(caller), {"api_sign"}, caller)
+
     def test_react_native_modules(self):
         """require 로 가져온 모듈의 함수, 클래스 메서드, getter 로 이어지는지 확인한다."""
         for meta, _ in self.each("probe_metro_v*.hbc"):

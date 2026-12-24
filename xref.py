@@ -7,7 +7,8 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
   2) 어느 함수가 어느 환경에서 만들어졌는지 이어서, 바깥 함수의 변수(환경 슬롯)에 저장된 함수를 찾는다.
      슬롯은 Hermes 가 컴파일할 때 정한 위치라 이름으로 추측하지 않는다.
   3) 객체 속성, require 로 가져온 모듈, 호출 결과에 담긴 함수는 flow.py 로 따라간다.
-  4) 그래도 못 찾은 속성 호출은 그 이름으로 저장된 함수가 적을 때만 연결한다 (추정).
+  4) this.메서드() 는 this 가 어느 클래스나 객체인지 찾아 members.py 로 잇는다.
+  5) 그래도 못 찾은 속성 호출은 그 이름으로 저장된 함수가 적을 때만 연결한다 (추정).
 
 레지스터 값은 튜플로 나타낸다.
     ("f", 함수 id)              클로저
@@ -15,26 +16,31 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
     ("i", 오프셋, 번호)         그 명령이 배열에서 꺼낸 값
     ("r", 오프셋)               그 명령이 부른 함수의 결과
     ("o", 오프셋) ("a", 오프셋) 그 명령이 만든 객체, 배열
-    ("P", 번호)                 이 함수가 받은 인자 (0 = this)
+    ("P", 번호)                 이 함수가 받은 인자 (0 = this. 생성자 안에서 만들어진 this 도)
+    ("p", 함수 id)              그 클래스의 prototype
+    ("N",) ("Np",)              new.target 과 그 prototype
     ("s", 문자열 id) ("n", 수)  상수
     ("b", 이름)                 엔진 내장 함수 ("Object.defineProperty")
     ("G",)                      전역 객체
     ("e", 기준, 단계)           환경. 기준에서 부모로 단계만큼 올라간 것.
                                 기준: None = 이 함수를 만든 환경, 정수 = 그 오프셋의 명령이 만든 환경,
-                                      ("f"·"l" 값) = 그 함수를 만든 환경
+                                      ("f"·"l" 값) = 그 함수를 만든 환경, ("v", "l" 값) = 그 슬롯에 담긴 환경
     ("l", 환경 값, 슬롯)        환경 슬롯에서 읽은 값
 """
 from collections import namedtuple
 
 from flow import Flow, find_entry, find_modules
 from hbc import END_OPS, EXTRA_WRITES, HBCError, SWITCH_OPS, has_dst
+from members import Members, async_names, is_callee
 
 CLOSURE_OPS = ("CreateClosure", "CreateGeneratorClosure", "CreateAsyncClosure", "CreateGenerator",
                "CreateBaseClass", "CreateDerivedClass")
+GENERATOR_OPS = ("CreateGenerator", "CreateGeneratorLongIndex")
 CLASS_OPS = ("CreateBaseClass", "CreateDerivedClass")
 PROP_LOAD_OPS = ("GetById", "TryGetById")
 PROP_STORE_OPS = ("PutById", "TryPutById", "PutNewOwnById", "PutNewOwnNEById", "PutOwnById", "DefineOwnById")
 VAL_STORE_OPS = ("PutByVal", "PutOwnByVal", "DefineOwnByVal")
+ELEMENT_STORE_OPS = ("PutOwnByIndex", "DefineOwnByIndex", "DefineOwnInDenseArray")
 GETTER_OPS = ("PutOwnGetterSetterByVal", "DefineOwnGetterSetterByVal")
 NEW_ENV_OPS = ("CreateEnvironment", "CreateInnerEnvironment", "CreateFunctionEnvironment",
                "CreateTopLevelEnvironment")
@@ -50,6 +56,13 @@ MAX_CALL_CANDIDATES = 3         # 속성 이름으로 추정할 때 허용하는
 MAX_VAR_TARGETS = 8             # 변수로 찾은 대상이 이보다 많으면 연결하지 않는다 (공용 래퍼 등)
 MAX_VALUES = 16                 # 레지스터 하나에 대해 기억하는 값의 수
 EMPTY = frozenset()
+THIS = frozenset([("P", 0)])
+
+
+def _envs(vals):
+    """값들이 환경으로 쓰일 때의 환경 값들. 최신 Hermes 의 async 본문은 바깥 환경을 슬롯에 담아 두었다가 다시 읽는다."""
+    return frozenset(x if x[0] == "e" else ("e", ("v", x), 0) for x in vals
+                     if x[0] == "e" or x[0] == "l" and not (isinstance(x[1][1], tuple) and x[1][1][0] == "v"))
 
 
 def is_call(name):
@@ -60,8 +73,8 @@ def is_call(name):
 
 class _Facts:
     """한 함수에서 모은 사실."""
-    __slots__ = ("created", "envs", "slot_stores", "stores", "getters", "calls", "loads", "results", "objects", "arrays",
-                 "returns", "es_module")
+    __slots__ = ("created", "envs", "slot_stores", "stores", "getters", "setters", "calls", "loads", "results", "objects", "arrays",
+                 "returns", "es_module", "elements", "parents", "generators")
 
     def __init__(self):
         self.created = []           # (함수 id, 환경 값들)
@@ -69,6 +82,7 @@ class _Facts:
         self.slot_stores = []       # (환경 값, 슬롯, 값들)
         self.stores = []            # (객체 값들, 속성 이름, 값들)
         self.getters = []           # (객체 값들, 속성 이름, getter 값들)
+        self.setters = []           # (객체 값들, setter 값들)
         self.calls = []             # (명령, 값들)
         self.loads = {}             # 오프셋 -> 속성을 꺼낸 객체의 값들
         self.results = {}           # 오프셋 -> (부른 값들, [인자 값들])  0번 인자 = this
@@ -76,6 +90,9 @@ class _Facts:
         self.arrays = {}            # 오프셋 -> [리터럴 항목]
         self.returns = EMPTY        # 돌려주는 값들
         self.es_module = False      # __esModule 을 정의하는가
+        self.elements = []          # (배열 값들, 원소 값들)
+        self.parents = []           # (클래스 함수 id, 부모 클래스 값들)  class A extends B
+        self.generators = []        # 이 함수가 CreateGenerator 로 만드는 본문 함수 id 들
 
 
 def _call_args(ins, regs, this_reg):
@@ -101,7 +118,11 @@ def _step(ins, state, hf, this_reg, facts):
             new = frozenset([("f", fid)])
             if facts:
                 env = regs[2 if name.startswith(CLASS_OPS) else 1]
-                facts.created.append((fid, frozenset(x for x in get(env, EMPTY) if x[0] == "e")))
+                facts.created.append((fid, _envs(get(env, EMPTY))))
+                if name.startswith("CreateDerivedClass"):
+                    facts.parents.append((fid, get(regs[3], EMPTY)))
+                elif name in GENERATOR_OPS:
+                    facts.generators.append(fid)
     elif name.startswith("LoadConstString"):
         new = frozenset([("s", ops[1][1])])
         if facts and ops[1][1] < len(strings) and strings[ops[1][1]] == "__esModule":
@@ -115,6 +136,16 @@ def _step(ins, state, hf, this_reg, facts):
         new = frozenset([("G",)])
     elif name in ("LoadParam", "LoadParamLong"):
         new = frozenset([("P", ops[1][1])])
+    elif name in ("LoadThisNS", "CreateThisForSuper"):
+        new = THIS
+    elif name == "CoerceThisNS":
+        new = get(regs[1], EMPTY)
+    elif name == "SelectObject":                # super() 가 돌려준 값과 this 가운데 하나
+        new = get(regs[1], EMPTY) & THIS
+    elif name == "GetNewTarget":
+        new = frozenset([("N",)])
+    elif name == "NewObjectWithParent" and ("Np",) in get(regs[1], EMPTY):
+        new = THIS                              # class 의 생성자는 this 를 직접 만든다
     elif name.startswith(PROP_LOAD_OPS):
         sid = next((v for _, v, m in ops if m == "string_id"), None)
         base = get(regs[1], EMPTY)
@@ -149,28 +180,27 @@ def _step(ins, state, hf, this_reg, facts):
             facts.results[ins.offset] = (get(regs[1], EMPTY),
                                          [get(r, EMPTY) for r in _call_args(ins, regs, this_reg)])
     elif name.startswith("LoadFromEnvironment"):
-        new = frozenset(("l", e, ops[2][1]) for e in get(regs[1], EMPTY) if e[0] == "e")
+        new = frozenset(("l", e, ops[2][1]) for e in _envs(get(regs[1], EMPTY)))
     elif name in NEW_ENV_OPS:
         new = frozenset([("e", ins.offset, 0)])
         if facts:
             if name == "CreateTopLevelEnvironment":
                 parent = EMPTY
             elif len(regs) > 1:
-                parent = frozenset(x for x in get(regs[1], EMPTY) if x[0] == "e")
+                parent = _envs(get(regs[1], EMPTY))
             else:
                 parent = frozenset([("e", None, 0)])
             facts.envs[ins.offset] = parent
     elif name == "GetParentEnvironment" or (name == "GetEnvironment" and len(regs) == 1):
         new = frozenset([("e", None, ops[1][1])])
     elif name == "GetEnvironment":
-        new = frozenset(("e", e[1], e[2] + ops[2][1]) for e in get(regs[1], EMPTY) if e[0] == "e")
+        new = frozenset(("e", e[1], e[2] + ops[2][1]) for e in _envs(get(regs[1], EMPTY)))
     elif name == "GetClosureEnvironment":
         new = frozenset(("e", x, 0) for x in get(regs[1], EMPTY) if x[0] in ("f", "l"))
     if facts:
         if name.startswith("StoreToEnvironment"):
-            for e in get(regs[0], EMPTY):
-                if e[0] == "e":
-                    facts.slot_stores.append((e, ops[1][1], get(regs[1], EMPTY)))
+            for e in _envs(get(regs[0], EMPTY)):
+                facts.slot_stores.append((e, ops[1][1], get(regs[1], EMPTY)))
         elif name.startswith(PROP_STORE_OPS):
             sid = next((v for _, v, m in ops if m == "string_id"), None)
             if sid is not None and sid < len(strings):
@@ -186,10 +216,15 @@ def _step(ins, state, hf, this_reg, facts):
             for s in get(regs[2], EMPTY):
                 if s[0] == "s" and s[1] < len(strings):
                     facts.stores.append((get(regs[0], EMPTY), strings[s[1]], state[regs[1]]))
+        elif name.startswith(ELEMENT_STORE_OPS):
+            facts.elements.append((get(regs[0], EMPTY), get(regs[1], EMPTY)))
         elif name in GETTER_OPS:
             for s in get(regs[1], EMPTY):
-                if s[0] == "s" and s[1] < len(strings) and get(regs[2]):
-                    facts.getters.append((get(regs[0], EMPTY), strings[s[1]], state[regs[2]]))
+                if s[0] == "s" and s[1] < len(strings):
+                    if get(regs[2]):
+                        facts.getters.append((get(regs[0], EMPTY), strings[s[1]], state[regs[2]]))
+                    if get(regs[3]):
+                        facts.setters.append((get(regs[0], EMPTY), state[regs[3]]))
         elif name == "Ret":
             facts.returns |= get(regs[0], EMPTY)
         elif is_call(name) and len(regs) >= 2 and get(regs[1]):
@@ -201,11 +236,16 @@ def _step(ins, state, hf, this_reg, facts):
             state.pop(regs[0], None)
     for i, _ in EXTRA_WRITES.get(name, ()):
         state.pop(ops[i][1], None)
+    if name.startswith(CLASS_OPS) and new:
+        state[regs[1]] = frozenset(("p", v[1]) for v in new)
 
 
 def _load(base, prop, offset):
     """base 의 속성 prop 을 읽은 값. 엔진 내장 객체에서 꺼낸 것은 따라가지 않는다."""
-    if prop != "prototype":
+    if prop == "prototype":
+        if ("N",) in base:
+            return frozenset([("Np",)])
+    else:
         builtin = [v[2] for v in base if v[0] == "g" and v[2] in BUILTIN_OBJECTS]
         if builtin:
             return frozenset([("b", "%s.%s" % (min(builtin), prop))])
@@ -314,7 +354,12 @@ class Resolver:
             if key in self._active:             # 순환
                 return EMPTY
             self._active.add(key)
-            now = frozenset(s for v in self.values(fid, (base,)) if v[0] == "f" for s in self._closure_env(v[1]))
+            if base[0] == "v":
+                stored = {x for site in self.env(fid, base[1][1]) for x in self.slots.get((site, base[1][2]), ())
+                          if x[1][0] == "e"}
+                now = frozenset(s for owner, v in sorted(stored, key=repr) for s in self.env(owner, v))
+            else:
+                now = frozenset(s for v in self.values(fid, (base,)) if v[0] == "f" for s in self._closure_env(v[1]))
             self._active.discard(key)
         else:
             now = frozenset([(fid, base)])
@@ -354,6 +399,8 @@ class Resolver:
 def pick_label(func, method_name, module_ids, export_name):
     """Ghidra 에 보일 함수 이름. 원래 이름이 없거나 압축된 이름이면 저장된 속성 이름 등으로 바꾼다."""
     name, assigned = func["name"], func["assigned_names"]
+    if name and is_callee(name):                # Babel 이 이름 없는 async 함수에 붙인 이름
+        return pick_label(dict(func, name=""), method_name, module_ids, export_name) or name
     minified = len(name) <= SHORT_NAME
     if method_name and (minified or name in ("value", "get", "set")):
         return method_name
@@ -395,6 +442,7 @@ def build_refs(hf, funcs, codes):
     res = Resolver(facts)
     modules = find_modules(facts, fns)
     flow = Flow(hf.strings, facts, res, modules)
+    members = Members(hf.strings, facts, res, flow)
 
     # 속성 이름 -> 그 이름으로 저장된 함수 (obj.foo = function ... , 클래스 메서드)
     name_to_fids = {}
@@ -430,6 +478,7 @@ def build_refs(hf, funcs, codes):
     for f in funcs:
         f["label"] = pick_label(f, methods.get(f["id"]), flow.module_ids.get(f["id"]),
                                 export_names.get(f["id"]))
+    async_names(members, by_id)
 
     refs, var_calls, call_names, seen = [], {}, {}, set()
 
@@ -455,6 +504,7 @@ def build_refs(hf, funcs, codes):
             exact |= {modules[m][0] for m in flow.required(fid, ins, vals)}
             if len(exact) > MAX_VAR_TARGETS:
                 exact = set()
+            exact = exact or {t for t in members.targets(fid, vals) if t in by_id}
             guess = set()
             if not exact:
                 guess = {t for v in res.values(fid, vals) if v[0] == "g" and v[2] not in NOT_GUESSED

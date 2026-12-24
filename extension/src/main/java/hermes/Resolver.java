@@ -56,7 +56,15 @@ final class Resolver {
             Tup key = Tup.of(fid, b);
             if (!active.add(key)) return Set.of();          // 순환
             now = new HashSet<>();
-            for (Tup v : values(fid, Set.of(b))) if (v.is("f")) now.addAll(closureEnv(v.num(1)));
+            if (b.is("v")) {                                // 슬롯에 담긴 환경
+                Set<Tup> stored = new HashSet<>();
+                for (Tup site : env(fid, b.tup(1).tup(1))) {
+                    for (Tup x : slots.getOrDefault(Tup.of(site, b.tup(1).at(2)), Set.of())) if (x.tup(1).is("e")) stored.add(x);
+                }
+                for (Tup x : Tup.ordered(stored)) now.addAll(env(x.num(0), x.tup(1)));
+            } else {
+                for (Tup v : values(fid, Set.of(b))) if (v.is("f")) now.addAll(closureEnv(v.num(1)));
+            }
             active.remove(key);
         } else {
             now = Set.of(Tup.of(fid, base));

@@ -179,7 +179,7 @@ python hbcconvertghidra.py index.android.bundle
 | `-o <폴더>` | 출력 폴더 지정 (기본 `<번들>.ghidra`) |
 | `--hermes-dec-js` | (선택) [hermes-dec](https://github.com/P1sec/hermes-dec)가 따로 설치돼 있으면 그 디컴파일 결과 `out.js`도 만듭니다. 없어도 모든 기능이 동작합니다 |
 
-변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`, `flow.py`, `modules.py`, `findings.py`). 함수 6,282개짜리 React Native 앱 번들 변환이 7초 정도 걸립니다.
+변환기는 번들을 직접 파싱합니다(`hbc.py`, `xref.py`, `flow.py`, `members.py`, `modules.py`, `findings.py`). 함수 6,282개짜리 React Native 앱 번들 변환이 7초 정도 걸립니다.
 
 산출물:
 
@@ -269,7 +269,7 @@ python hbcconvertghidra.py index.android.bundle
   - `literal:` 객체·배열 리터럴 내용 (하드코딩 설정, 경로 목록 등)
   - `assigned as:` 이름 없는 함수가 대입된 속성 이름 (`Session.prototype.login = function(){}` → `.login`). 이 이름이 함수 라벨로도 쓰입니다
 - **EOL 주석**: `-> closures: #8:anon_8 ...` 이 함수가 만드는 하위 함수
-- **문자열 데이터**: 문자열 저장소의 모든 문자열이 `ds` 데이터로 정의됩니다. **Window → Defined Strings**로 전체 목록을 볼 수 있습니다
+- **문자열 데이터**: 문자열 저장소의 문자열이 `ds` 데이터로 정의됩니다. **Window → Defined Strings**에서 볼 수 있습니다. Hermes는 다른 문자열의 일부와 같은 문자열을 따로 저장하지 않아(`signingSecret`이 더 긴 문자열 안에 있는 경우) 그런 문자열은 이 목록에 나오지 않습니다. 전체는 `out.hasm`에서 찾습니다
 - **상호참조**:
   - 명령 오퍼랜드에 `offset s_/auth/login_...`처럼 문자열이 연결되고, 오른쪽에 값(`= "/auth/login"`)이 표시됩니다
   - 호출 명령에 `r6=>F2_request`처럼 대상 함수가 표시됩니다
