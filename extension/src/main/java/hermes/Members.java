@@ -27,9 +27,10 @@ final class Members {
     private static final List<String> ACCESSORS = List.of("value", "get", "set");
     private static final int MAX_OWNERS = 8;        // 이보다 많으면 공용 도우미로 보고 쓰지 않는다
     private static final int MAX_METHODS = 32;      // 다시 정의한 메서드가 이보다 많으면 this 의 클래스 것만 잇는다
-    // 아래 둘은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
+    // 아래 셋은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
     private static final int MAX_SHARED = 100;      // 메서드 표나 함수 하나를 함께 쓰는 클래스 수
-    private static final int MAX_WALK = 300;        // 한 번에 거슬러 올라가거나 내려가는 단계 수
+    private static final int MAX_WALK = 300;        // 호출 하나의 대상을 찾으려고 보는 클래스의 수
+    private static final int MAX_THIS = 1000;     // this 하나가 어디서 왔는지 찾으려고 보는 자리의 수
     /** 컴파일러와 Babel 이 붙인 이름 */
     private static final Pattern LOST_NAME = Pattern.compile("\\A(\\?anon_[0-9]+_)*(_callee[0-9]*\\$?\\z)?");
     private static final Tup DEFINE = Tup.of("b", "Object.defineProperty"), ASSIGN = Tup.of("b", "Object.assign");
@@ -42,7 +43,9 @@ final class Members {
     private final List<Call> calls = new ArrayList<>();
     private final Map<Tup, Map<String, Set<Long>>> members = new HashMap<>();   // 소유자 -> {메서드 이름: 함수 id 들}
     private final Map<Long, Set<Tup>> owners = new HashMap<>();
-    private final Map<Tup, List<Tup>> parents = new HashMap<>(), children = new HashMap<>();
+    private final Map<Tup, List<Tup>> parents = new HashMap<>();
+    private final Map<String, List<Tup>> definers = new HashMap<>();            // 메서드 이름 -> 그 이름을 정의한 소유자들
+    private final Map<String, Map<Tup, Set<Long>>> below = new HashMap<>();     // 메서드 이름 -> {클래스: 자식에서 다시 정의한 메서드들}
     private final Set<Tup> tables = new HashSet<>();
     private final Map<Long, List<Link>> links = new HashMap<>();
     private final Map<Long, Long> bodies = new LinkedHashMap<>();   // 본문 함수 id -> 제너레이터를 만드는 함수 id
@@ -64,6 +67,7 @@ final class Members {
         findGenerators();
         findLinks();
         findInstanceFields();
+        members.forEach((owner, names) -> names.keySet().forEach(n -> definers.computeIfAbsent(n, k -> new ArrayList<>()).add(owner)));
     }
 
     /** 컴파일러가 붙인 앞부분을 뺀 이름. 원래 이름이 없으면 "". */
@@ -111,7 +115,6 @@ final class Members {
         List<Tup> of = parents.computeIfAbsent(child, k -> new ArrayList<>());
         if (of.contains(parent)) return;
         of.add(parent);
-        children.computeIfAbsent(parent, k -> new ArrayList<>()).add(child);
     }
 
     private void extend(long child, long parent) {
@@ -402,7 +405,7 @@ final class Members {
         boolean isThis = false;
         List<Tup> todo = new ArrayList<>(List.of(start));
         while (!todo.isEmpty()) {
-            if (seen.size() > MAX_WALK) return null;
+            if (seen.size() > MAX_THIS) return null;
             Tup x = todo.remove(todo.size() - 1), v = x.tup(1);
             long f = x.num(0);
             Collection<Tup> after = List.of();
@@ -470,40 +473,53 @@ final class Members {
         return members.getOrDefault(owner, Map.of()).getOrDefault(name, Set.of());
     }
 
-    /** 다음 단계의 부모(자식)들. 지금까지 본 것과 합쳐 MAX_WALK 를 넘으면 더 보지 않는다. */
-    private static List<Tup> step(List<Tup> level, Map<Tup, List<Tup>> following, Set<Tup> seen) {
+    /** 다음 단계의 부모들. 지금까지 본 것과 합쳐 MAX_WALK 를 넘으면 더 보지 않는다. */
+    private List<Tup> above(List<Tup> level, Set<Tup> seen) {
         int size = seen.size();
-        for (Tup o : level) size += following.getOrDefault(o, List.of()).size();
+        for (Tup o : level) size += parents.getOrDefault(o, List.of()).size();
         List<Tup> out = new ArrayList<>();
         if (size > MAX_WALK) return out;
-        for (Tup o : level) for (Tup x : following.getOrDefault(o, List.of())) if (seen.add(x)) out.add(x);
+        for (Tup o : level) for (Tup x : parents.getOrDefault(o, List.of())) if (seen.add(x)) out.add(x);
         return out;
     }
 
-    /** 소유자와 부모에서 가장 가까운 메서드들 */
-    private Set<Long> lookup(Tup owner, String name) {
+    /** 소유자와 부모에서 가장 가까운 메서드들을 out 에 넣고, 찾느라 본 클래스 수를 돌려준다. */
+    private int lookup(Tup owner, String name, Set<Long> out) {
+        int looked = 0;
         Set<Tup> seen = new HashSet<>(Set.of(owner));
-        for (List<Tup> level = List.of(owner); !level.isEmpty(); level = step(level, parents, seen)) {
+        for (List<Tup> level = List.of(owner); !level.isEmpty(); level = above(level, seen)) {
+            looked += level.size();
             Set<Long> found = new HashSet<>();
             for (Tup o : level) found.addAll(at(o, name));
-            if (!found.isEmpty()) return found;
+            if (!found.isEmpty()) {
+                out.addAll(found);
+                break;
+            }
         }
-        return Set.of();
+        return looked;
     }
 
-    /** 자식 클래스에서 다시 정의한 메서드들 */
+    /** 자식 클래스에서 다시 정의한 메서드들. MAX_METHODS 를 넘으면 어차피 쓰지 않으므로 그보다 하나 많은 데까지만 모은다. */
     private Set<Long> overrides(Tup owner, String name) {
-        Set<Long> found = new HashSet<>();
-        Set<Tup> seen = new HashSet<>(Set.of(owner));
-        for (List<Tup> level = step(List.of(owner), children, seen); !level.isEmpty(); level = step(level, children, seen)) {
-            for (Tup o : level) found.addAll(at(o, name));
-        }
-        return found;
+        return below.computeIfAbsent(name, k -> {           // 이름마다 한 번, 정의한 클래스에서 부모 쪽으로 올라가며 모은다
+            Map<Tup, Set<Long>> out = new HashMap<>();
+            for (Tup definer : definers.getOrDefault(name, List.of())) {
+                Set<Tup> seen = new HashSet<>(Set.of(definer));
+                for (List<Tup> level = above(List.of(definer), seen); !level.isEmpty(); level = above(level, seen)) {
+                    for (Tup o : level) {
+                        Set<Long> found = out.computeIfAbsent(o, x -> new HashSet<>());
+                        if (found.size() <= MAX_METHODS) found.addAll(at(definer, name));
+                    }
+                }
+            }
+            return out;
+        }).getOrDefault(owner, Set.of());
     }
 
     /** this.이름() 이 부르는 함수 id 의 집합. this 가 아니거나 모르면 빈 집합. */
     Set<Long> targets(long fid, Set<Tup> vals) {
         Set<Long> out = new TreeSet<>(), all = new TreeSet<>();
+        int looked = 0;
         for (Tup x : vals) {
             Tup v = x;
             if (v.is("g") && (v.str(2).equals("call") || v.str(2).equals("apply"))) {   // this.이름.call(...)
@@ -514,7 +530,8 @@ final class Members {
             Set<Tup> to = self(fid, loaded(fid, v));
             if (to.isEmpty()) return Set.of();
             for (Tup owner : to) {
-                out.addAll(lookup(owner, v.str(2)));
+                looked += lookup(owner, v.str(2), out);
+                if (looked > MAX_WALK) return Set.of();
                 all.addAll(overrides(owner, v.str(2)));
             }
         }

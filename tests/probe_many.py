@@ -4,6 +4,7 @@
     python probe_many.py > probe_many.js
 
 모양마다 한도 안의 것(few_...)과 넘는 것(many_...)을 하나씩 둔다. 안의 것은 이어지고 넘는 것은 이어지지 않아야 한다.
+자식의 수에는 한도가 없으므로 many_children 은 이어져야 한다.
 """
 
 

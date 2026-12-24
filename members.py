@@ -19,9 +19,10 @@ FORWARD = ("call", "apply", "bind")     # f.call(this, ...)
 ACCESSORS = ("value", "get", "set")
 MAX_OWNERS = 8                          # 한 자리에 올 수 있는 클래스나 함수가 이보다 많으면 공용 도우미로 보고 쓰지 않는다
 MAX_METHODS = 32                         # 자식 클래스마다 다시 정의한 메서드가 이보다 많으면 this 의 클래스 것만 잇는다
-# 아래 둘은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
+# 아래 셋은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
 MAX_SHARED = 100                        # 메서드 표나 함수 하나를 함께 쓰는 클래스 수
-MAX_WALK = 300                          # 한 번에 거슬러 올라가거나 내려가는 단계 수
+MAX_WALK = 300                          # 호출 하나의 대상을 찾으려고 보는 클래스의 수
+MAX_THIS = 1000                         # this 하나가 어디서 왔는지 찾으려고 보는 자리의 수
 LOST_NAME = re.compile(r"\A(\?anon_[0-9]+_)*(_callee[0-9]*\$?\Z)?")     # 컴파일러와 Babel 이 붙인 이름
 
 
@@ -43,18 +44,22 @@ class Members:
         self.strings, self.facts, self.res, self.flow = strings, facts, resolver, flow
         self.members = {}               # 소유자 -> {메서드 이름: 함수 id 집합}
         self.owners = {}                # 함수 id -> 소유자 집합
-        self.parents, self.children = {}, {}
+        self.parents = {}
         self.links = {}                 # 함수 id -> [(다른 함수 id, 값들)]  이 함수의 this 는 그 함수의 그 값이다
         self.bodies = {}                # 본문 함수 id -> 제너레이터를 만드는 함수 id
         self.asyncs = {}                # 제너레이터를 만드는 함수 id -> (감싼 함수 id, 오프셋)
         self.outer = {}                 # 제너레이터를 만드는 함수 id -> 겉 함수 id 들
         self.props = {}                 # 제너레이터를 만드는 함수 id -> 감싼 결과를 저장한 속성 이름
-        self._cache = {}
+        self._cache, self._below = {}, {}
         self._find_tables()
         self._find_fields()
         self._find_generators()
         self._find_links()
         self._find_instance_fields()
+        self._definers = {}             # 메서드 이름 -> 그 이름을 정의한 소유자들
+        for owner, names in self.members.items():
+            for name in names:
+                self._definers.setdefault(name, []).append(owner)
 
     # ---- 값 ----
     def _calls(self):
@@ -90,7 +95,6 @@ class Members:
     def _inherit(self, child, parent):
         if child != parent and parent not in self.parents.setdefault(child, []):
             self.parents[child].append(parent)
-            self.children.setdefault(parent, []).append(child)
 
     def _extends(self, child, parent):
         self._inherit(("p", child), ("p", parent))
@@ -305,7 +309,7 @@ class Members:
         """값이 this 면 그 소유자들, 아니면 None."""
         out, is_this, todo, seen = set(), False, [(fid, value)], {(fid, value)}
         while todo:
-            if len(seen) > MAX_WALK:
+            if len(seen) > MAX_THIS:
                 return None
             f, v = todo.pop()
             after = ()
@@ -356,34 +360,41 @@ class Members:
         self._cache.clear()
 
     # ---- 결과 ----
-    def _levels(self, owner, following):
-        """소유자, 그 부모(자식)들, 또 그 부모(자식)들 순으로 한 단계씩. 다 합쳐 MAX_WALK 를 넘는 단계부터는 보지 않는다."""
+    def _levels(self, owner):
+        """소유자, 그 부모들, 또 그 부모들 순으로 한 단계씩. 다 합쳐 MAX_WALK 를 넘는 단계부터는 보지 않는다."""
         level, seen = [owner], {owner}
         while level:
             yield level
-            if len(seen) + sum(len(following.get(o, ())) for o in level) > MAX_WALK:
+            if len(seen) + sum(len(self.parents.get(o, ())) for o in level) > MAX_WALK:
                 return
-            level = [x for o in level for x in following.get(o, ()) if not (x in seen or seen.add(x))]
+            level = [x for o in level for x in self.parents.get(o, ()) if not (x in seen or seen.add(x))]
 
     def _lookup(self, owner, name):
-        """소유자와 부모에서 가장 가까운 메서드들."""
-        for level in self._levels(owner, self.parents):
+        """소유자와 부모에서 가장 가까운 메서드들과, 찾느라 본 클래스 수."""
+        looked = 0
+        for level in self._levels(owner):
+            looked += len(level)
             found = set().union(*(self.members.get(o, {}).get(name, ()) for o in level))
             if found:
-                return found
-        return set()
+                return found, looked
+        return set(), looked
 
     def _overrides(self, owner, name):
-        """자식 클래스에서 다시 정의한 메서드들."""
-        found = set()
-        for level in self._levels(owner, self.children):
-            for o in level if level != [owner] else ():
-                found |= self.members.get(o, {}).get(name, set())
-        return found
+        """자식 클래스에서 다시 정의한 메서드들. MAX_METHODS 를 넘으면 어차피 쓰지 않으므로 그보다 하나 많은 데까지만 모은다."""
+        if name not in self._below:         # 이름마다 한 번, 정의한 클래스에서 부모 쪽으로 올라가며 모은다
+            below = self._below[name] = {}
+            for definer in self._definers.get(name, ()):
+                fids = self.members[definer][name]
+                for level in self._levels(definer):
+                    for o in level if level != [definer] else ():
+                        found = below.setdefault(o, set())
+                        for f in fids if len(found) <= MAX_METHODS else ():
+                            found.add(f)
+        return self._below[name].get(owner, set())
 
     def targets(self, fid, vals):
         """this.이름() 이 부르는 함수 id 의 집합. this 가 아니거나 모르면 빈 집합."""
-        out, more = set(), set()
+        out, more, looked = set(), set(), 0
         loads = self.facts[fid].loads
         for v in vals:
             if v[0] == "g" and v[2] in ("call", "apply"):       # this.이름.call(...)
@@ -395,7 +406,11 @@ class Members:
             if not owners:
                 return set()
             for owner in owners:
-                out |= self._lookup(owner, v[2])
+                found, n = self._lookup(owner, v[2])
+                looked += n
+                if looked > MAX_WALK:
+                    return set()
+                out |= found
                 more |= self._overrides(owner, v[2])
         return out | more if len(out | more) <= MAX_METHODS else out
 

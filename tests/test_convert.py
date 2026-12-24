@@ -22,8 +22,10 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import hbc  # noqa: E402
 import findings  # noqa: E402
+import hbcconvertghidra  # noqa: E402
 import members  # noqa: E402
 import modules  # noqa: E402
+import xref  # noqa: E402
 from hbc import HBCError, HBCFile  # noqa: E402
 
 FIXTURES = sorted(glob.glob(os.path.join(HERE, "fixtures", "probe_v*.hbc")))
@@ -243,9 +245,18 @@ class Xref(unittest.TestCase):
             got = self.linked(meta)
             # 내용이 같은 함수는 컴파일러가 코드를 합치므로 이어진 것을 한데 모아 본다
             ends = {t for caller, ts in got.items() if caller.endswith("_run") for t in ts if t.endswith("_end")}
-            self.assertEqual(ends, {"few_%s_end" % k for k in ("table", "shared", "chain", "parents", "children")} | {"deep_end"})
+            self.assertEqual(ends, {"few_%s_end" % k for k in ("table", "shared", "chain", "parents", "children")}
+                             | {"many_children_end", "deep_end"})
 
-    def test_inheritance_walk_is_bounded(self):
+    def members(self, **links):
+        """번들 없이 관계만 채운 Members."""
+        m = members.Members.__new__(members.Members)
+        m.members, m.parents, m.owners, m.links, m._cache, m._below, m._definers = ({} for _ in range(7))
+        for name, value in links.items():
+            setattr(m, name, value)
+        return m
+
+    def test_lookup_is_bounded(self):
         """this.메서드() 하나를 찾는 데 보는 클래스 수가 번들의 클래스 수를 따라 늘지 않는다."""
         class Counted(dict):
             seen = 0
@@ -254,16 +265,44 @@ class Xref(unittest.TestCase):
                 self.seen += 1
                 return dict.get(self, *args)
 
-        size = 20 * members.MAX_WALK
-        for shape, links in {"chain": {i: [i + 1] for i in range(size)}, "wide": {0: list(range(1, size))},
-                             "tree": {i: [2 * i + 1, 2 * i + 2] for i in range(size)}}.items():
-            for find, side in ("_lookup", "parents"), ("_overrides", "children"):
-                with self.subTest(shape=shape, find=find):
-                    m = members.Members.__new__(members.Members)
-                    m.members, m.parents, m.children = Counted(), Counted(), Counted()
-                    getattr(m, side).update(links)
-                    self.assertEqual(getattr(m, find)(0, "run"), set())
-                    self.assertLessEqual(m.members.seen + getattr(m, side).seen, 3 * members.MAX_WALK + 3)
+        size = 20 * members.MAX_THIS
+        for shape, parents in {"chain": {i: [i + 1] for i in range(size)}, "wide": {0: list(range(1, size))},
+                               "tree": {i: [2 * i + 1, 2 * i + 2] for i in range(size)}}.items():
+            with self.subTest(shape=shape):
+                m = self.members(members=Counted(), parents=Counted(parents))
+                self.assertEqual(m._lookup(0, "run")[0], set())
+                self.assertLessEqual(m.members.seen + m.parents.seen, 3 * members.MAX_WALK + 3)
+        # 소유자가 여럿이고 저마다 부모가 많은 this
+        owners = [("p", i) for i in range(members.MAX_SHARED)]
+        m = self.members(members=Counted(), owners={0: set(owners)}, facts={0: mock.Mock(loads={8: {("P", 0)}})},
+                         parents={("p", i): [("p", i + 1000)] for i in range(200000)})
+        self.assertEqual(m.targets(0, {("g", 8, "run")}), set())
+        self.assertLessEqual(m.members.seen, 2 * members.MAX_WALK)
+        # this 를 길게 넘겨받는 함수
+        links = Counted({i: [(i + 1, [("P", 0)])] for i in range(size)})
+        self.assertIsNone(self.members(links=links)._trace(0, ("P", 0)))
+        self.assertLessEqual(links.seen, members.MAX_THIS + 1)
+
+    def test_overrides(self):
+        """자식이 아무리 많아도 다시 정의한 메서드를 찾는다."""
+        size = 5000
+        m = self.members(members={size - 1: {"run": {7}}, 0: {"run": {1}}}, parents={i: [0] for i in range(1, size)},
+                         _definers={"run": [size - 1, 0]})
+        self.assertEqual(m._overrides(0, "run"), {7})
+        self.assertEqual(m._overrides(size - 1, "run"), set())
+        m = self.members(members={i: {"run": {i}} for i in range(size)}, parents={i: [0] for i in range(1, size)},
+                         _definers={"run": list(range(size))})
+        self.assertEqual(len(m._overrides(0, "run")), members.MAX_METHODS + 1)
+
+    def test_shared_table_is_not_expanded(self):
+        """메서드 표 하나를 넘겨받는 클래스가 한도를 넘으면 클래스마다 펼치지 않는다."""
+        path, = glob.glob(os.path.join(HERE, "fixtures", "probe_many_v*.hbc"))
+        hf, tables = HBCFile(path), []
+        with mock.patch.object(members.Members, "_add_table", lambda self, owner, rows: tables.append(owner)):
+            with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+                funcs, codes, _ = hbcconvertghidra.from_hbc(hf, os.path.join(d, "out.hasm"))
+                xref.build_refs(hf, funcs, codes)
+        self.assertEqual(len(tables), 3)
 
     def test_this_in_native_classes(self):
         for meta, _ in self.each("probe_native_v*.hbc"):
