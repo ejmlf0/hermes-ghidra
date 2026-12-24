@@ -221,7 +221,7 @@ v51, 58, 59, 60, 61, 62, 68, 69, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85,
 <details>
 <summary>Details</summary>
 
-- The extension's analysis gives the same results as the Python converter on the 85 test bundles, 4 React Native 0.76 app bundles, 4 of the open-source app bundles above and 90 damaged bundles (1.13.0; 1.12.1 was checked on all 15). Programs opened by the extension from the test bundles match those built by the importer (Ghidra 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2).
+- The extension's analysis gives the same results as the Python converter on the 85 test bundles, 4 of the open-source app bundles above and 90 damaged bundles (1.14.0; 1.12.1 was checked on all 15). Programs opened by the extension from the test bundles match those built by the importer (Ghidra 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2).
 - slaspecs for all 31 versions pass the sleigh compilers of Ghidra 11.3.2 and 12.1.4.
 - The regression tests decompile bundles of 11 versions (v59–v99) in both Ghidra versions and check the contents.
 - `examples/demo_app.js` and `examples/sample.js`, compiled with hermesc (hermes-compiler 0.17.0, HBC v96), checked in the GUI and headless:

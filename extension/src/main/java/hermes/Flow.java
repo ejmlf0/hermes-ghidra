@@ -325,6 +325,7 @@ final class Flow {
             f.elements.forEach(x -> pass.accept(x.vals()));
             f.results.values().forEach(r -> r.args().forEach(pass));
             pass.accept(f.returns);
+            f.built.values().forEach(pass);
         }
         callsOf.forEach((fid, calls) -> { if (calls.size() == 1 && !passed.contains(fid)) once.add(fid); });
     }
@@ -342,6 +343,7 @@ final class Flow {
                 long[] call = callsOf.get(f).get(0);
                 List<Set<Tup>> args = facts.get(call[0]).results.get(call[1]).args();
                 if (x.num(1) < args.size()) for (Tup y : args.get((int) x.num(1))) after.add(Tup.of(call[0], y));
+                if (after.size() > 1) return true;                  // 반복문에서 부르면 부를 때마다 다를 수 있다
             } else if (x.is("g")) {
                 for (Tup y : facts.get(f).loads.getOrDefault(x.num(1), Set.of())) after.add(Tup.of(f, y));
             } else if (x.is("l")) {

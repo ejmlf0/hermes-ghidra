@@ -242,7 +242,7 @@ class Flow:
         passed = set()
         for f in self.facts.values():
             kept = [v for *_, v in f.slot_stores + f.stores + f.getters + f.setters + f.elements]
-            for vals in kept + [a for _, args in f.results.values() for a in args] + [f.returns]:
+            for vals in kept + [a for _, args in f.results.values() for a in args] + [f.returns, *f.built.values()]:
                 passed.update(v[1] for v in vals if v[0] == "f")
         return {fid for fid, calls in self.calls_of.items() if len(calls) == 1 and fid not in passed}
 
@@ -258,6 +258,8 @@ class Flow:
                 (caller, off), = self.calls_of[f]
                 args = self.facts[caller].results[off][1]
                 after = [(caller, y) for y in args[x[1]]] if x[1] < len(args) else ()
+                if len(after) > 1:              # 반복문에서 부르면 부를 때마다 다를 수 있다
+                    return True
             elif x[0] == "g":
                 after = [(f, y) for y in self.facts[f].loads.get(x[1], ())]
             elif x[0] == "l":

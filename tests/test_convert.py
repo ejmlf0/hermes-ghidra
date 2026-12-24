@@ -23,6 +23,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import hbc  # noqa: E402
 import findings  # noqa: E402
+import flow  # noqa: E402
 import hbcconvertghidra  # noqa: E402
 import members  # noqa: E402
 import modules  # noqa: E402
@@ -341,6 +342,39 @@ class Xref(unittest.TestCase):
         m = self.members(members=table, owners={0: {0}}, _definers=({"run": [0]}, {}),
                          facts={0: types.SimpleNamespace(loads={4: {("P", 0)}})})
         self.assertEqual(m.targets(0, [("g", 4, "run")]), set())
+
+    def test_arguments_that_vary(self):
+        """부를 때마다 다른 인자로 만든 객체는 하나로 보지 않는다. 한 번만 부르는 함수의 인자는 하나로 정해져 있다."""
+        def facts(**known):
+            f = xref._Facts()
+            for name, value in known.items():
+                setattr(f, name, value)
+            return f
+
+        def varies(value=("P", 1), slots=(), args=((), (("f", 9),)), **caller):
+            f = flow.Flow.__new__(flow.Flow)
+            f.facts = {1: facts(results={0: ({("f", 2)}, args)}, **caller), 2: facts()}
+            f.module_ids, f.calls_of = {}, {2: [(1, 0)]}
+            f.res = types.SimpleNamespace(env=lambda fid, env: ["here"], slots={("here", 0): set(slots)})
+            f.once = f._called_once()
+            return f._varies(2, value)
+
+        self.assertFalse(varies())
+        self.assertTrue(varies(slot_stores=[(None, 0, {("f", 2)})]))    # 변수에 담아 두면 다른 데서도 부를 수 있다
+        self.assertTrue(varies(built={8: {("f", 2)}}))                  # new 로도 부른다
+        self.assertTrue(varies(args=((), (("f", 8), ("f", 9)))))        # 반복문에서 다른 값으로 부른다
+        slot = ("l", None, 0)
+        self.assertFalse(varies(slot, slots=[(2, ("P", 1))]))
+        self.assertTrue(varies(slot, slots=[(2, ("P", 1))], returns={("f", 2)}))    # 바깥 함수의 인자
+        self.assertTrue(varies(slot, slots=[(1, ("f", i)) for i in range(flow.MAX_TARGETS + 1)]))
+
+    def test_too_many_returns_are_unknown(self):
+        """돌려주는 값이 너무 많으면 일부만 보여 주지 않고 모르는 것으로 둔다."""
+        f = flow.Flow.__new__(flow.Flow)
+        f._results = {}
+        f.facts = {n: types.SimpleNamespace(returns={("o", i) for i in range(n)})
+                   for n in (flow.MAX_TARGETS, flow.MAX_TARGETS + 1)}
+        self.assertEqual([len(f._returns(n)) for n in f.facts], [flow.MAX_TARGETS, 0])
 
     def test_shared_table_is_not_expanded(self):
         """메서드 표 하나를 넘겨받는 클래스가 한도를 넘으면 클래스마다 펼치지 않는다."""
