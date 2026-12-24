@@ -1,7 +1,7 @@
 # 테스트
 
 ```bash
-# Ghidra 없이 (파서, 제어 흐름 분석, 변환기, 프로세서 생성기). 몇 초
+# Ghidra 없이 (파서, 제어 흐름 분석, 변환기, 프로세서 생성기, 확장 일괄 빌드). 20초 안팎
 python -m unittest tests/test_convert.py -v
 
 # 실제 Ghidra 로 디컴파일해 내용 확인. 2분 안팎
@@ -30,6 +30,8 @@ GitHub Actions(`.github/workflows/test.yml`)에서도 `extension/ghidra-versions
 | v74, v76, v84 | `hermes-engine` 0.5.1, 0.7.2, 0.11.0 |
 | v94 | `react-native` 0.72 (`sdks/hermesc`) |
 | v96, v98, v99 | `hermes-compiler` 0.17.0, 250829098.0.19, 260318099.0.9 |
+
+`probe_many`는 `this.메서드()`를 잇는 한도와 깊은 재귀를 보는 것이라 v96만 있습니다. `probe_many.js`는 `python probe_many.py > probe_many.js`로 만듭니다.
 
 `probe_ids`는 최근 Metro의 모듈 등록 모양을 보는 것이라 v96, v98, v99만 있습니다.
 

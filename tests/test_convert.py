@@ -4,6 +4,7 @@
 """
 import contextlib
 import glob
+import hashlib
 import io
 import json
 import os
@@ -13,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -234,6 +237,34 @@ class Xref(unittest.TestCase):
                     "whole_start": {"whole_run"}, "table_start": {"table_run"}, "get size": {"table_run"}}.items():
                 self.assertEqual(got.get(caller), targets, caller)
 
+    def test_limits(self):
+        """클래스 수천 개가 엮인 번들에서 느려지지 않게 둔 한도. 안쪽은 이어지고, 넘으면 모르는 것으로 둔다."""
+        for meta, _ in self.each("probe_many_v*.hbc"):
+            got = self.linked(meta)
+            # 내용이 같은 함수는 컴파일러가 코드를 합치므로 이어진 것을 한데 모아 본다
+            ends = {t for caller, ts in got.items() if caller.endswith("_run") for t in ts if t.endswith("_end")}
+            self.assertEqual(ends, {"few_%s_end" % k for k in ("table", "shared", "chain", "parents", "children")} | {"deep_end"})
+
+    def test_inheritance_walk_is_bounded(self):
+        """this.메서드() 하나를 찾는 데 보는 클래스 수가 번들의 클래스 수를 따라 늘지 않는다."""
+        class Counted(dict):
+            seen = 0
+
+            def get(self, *args):
+                self.seen += 1
+                return dict.get(self, *args)
+
+        size = 20 * members.MAX_WALK
+        for shape, links in {"chain": {i: [i + 1] for i in range(size)}, "wide": {0: list(range(1, size))},
+                             "tree": {i: [2 * i + 1, 2 * i + 2] for i in range(size)}}.items():
+            for find, side in ("_lookup", "parents"), ("_overrides", "children"):
+                with self.subTest(shape=shape, find=find):
+                    m = members.Members.__new__(members.Members)
+                    m.members, m.parents, m.children = Counted(), Counted(), Counted()
+                    getattr(m, side).update(links)
+                    self.assertEqual(getattr(m, find)(0, "run"), set())
+                    self.assertLessEqual(m.members.seen + getattr(m, side).seen, 3 * members.MAX_WALK + 3)
+
     def test_this_in_native_classes(self):
         for meta, _ in self.each("probe_native_v*.hbc"):
             fns, first = {f["id"]: f for f in meta["functions"]}, {}
@@ -448,6 +479,114 @@ class Xref(unittest.TestCase):
         """{__proto__: null, ...} 의 리터럴은 부모 레지스터가 앞에 있어 오퍼랜드 위치가 다르다 (v98 부터)."""
         for meta, _ in self.each("probe_metro_v9[89].hbc"):
             self.assertIn("{'first': 1, 'second': 'two', 'third': null}", [t for _, t in meta["literal_notes"]])
+
+
+class BuildExtensions(unittest.TestCase):
+    """tools/build_extensions.py 를 가짜 Ghidra 와 Gradle 로 돌린다."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import build_extensions
+        self.tool = build_extensions
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.extension, self.cache, self.out = (os.path.join(tmp.name, d) for d in ("extension", "cache", "out"))
+        self.dist = os.path.join(self.extension, "dist")
+        for d in (self.dist, self.cache, self.out):
+            os.makedirs(d)
+        entries = []
+        for version in "1.1", "1.2":
+            path = os.path.join(self.cache, "ghidra_%s_PUBLIC_20260101.zip" % version)
+            with zipfile.ZipFile(path, "w") as z:
+                tool = zipfile.ZipInfo("ghidra_%s_PUBLIC/support/sleigh" % version)
+                tool.external_attr = 0o100755 << 16
+                z.writestr(tool, "")
+                z.writestr("ghidra_%s_PUBLIC/LICENSE" % version, "")
+            entries.append({"version": version, "date": "20260101", "java": "21", "sha256": self.tool.sha256(path)})
+        self.entries(entries)
+        self.built, self.fail = [], None
+
+    def entries(self, value=None):
+        path = os.path.join(self.extension, "ghidra-versions.json")
+        if value is None:
+            with open(path, encoding="utf-8") as fp:
+                return json.load(fp)
+        with open(path, "w", encoding="utf-8") as fp:
+            json.dump(value, fp)
+
+    def gradle(self, command, **_):
+        home = next(a.split("=", 1)[1] for a in command if a.startswith("-PGHIDRA_INSTALL_DIR="))
+        if os.name != "nt":
+            self.assertTrue(os.access(os.path.join(home, "support", "sleigh"), os.X_OK))
+            self.assertFalse(os.access(os.path.join(home, "LICENSE"), os.X_OK))
+        version = os.path.basename(home).split("_")[1]
+        self.built.append(version)
+        if version == self.fail:
+            return subprocess.CompletedProcess(command, 1, b"compile error")
+        with open(os.path.join(self.dist, "ghidra_%s_PUBLIC_20260102_HermesGhidra.zip" % version), "w") as fp:
+            fp.write("new " + version)
+        return subprocess.CompletedProcess(command, 0, b"")
+
+    def build(self, *versions, out=None):
+        argv = ["build_extensions.py", "-o", out or self.out, "--cache", self.cache] + list(versions)
+        with mock.patch.object(self.tool, "EXTENSION", self.extension), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(self.tool.shutil, "which", return_value="gradle"), \
+                mock.patch.object(self.tool.subprocess, "run", self.gradle), \
+                mock.patch.object(self.tool.urllib.request, "urlopen", side_effect=AssertionError("받으면 안 됨")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.tool.main()
+
+    def old(self, folder, version):
+        path = os.path.join(folder, "ghidra_%s_PUBLIC_20250101_HermesGhidra.zip" % version)
+        with open(path, "w") as fp:
+            fp.write("old " + version)
+
+    def zips(self, folder):
+        """{버전: 내용}. SHA256SUMS.txt 가 폴더의 zip 과 맞는지도 본다."""
+        found, sums = {}, []
+        for path in sorted(glob.glob(os.path.join(folder, "*.zip"))):
+            with open(path, "rb") as fp:
+                data = fp.read()
+            sums.append("%s  %s\n" % (hashlib.sha256(data).hexdigest(), os.path.basename(path)))
+            version = os.path.basename(path).split("_")[1]
+            self.assertNotIn(version, found, "같은 버전의 옛 zip 이 남음")
+            found[version] = data.decode()
+        with open(os.path.join(folder, "SHA256SUMS.txt"), encoding="utf-8") as fp:
+            self.assertEqual(fp.read(), "".join(sums))
+        return found
+
+    def test_all_versions(self):
+        for version in "1.0", "1.1":            # 목록에서 빠진 버전과, 날짜만 다른 같은 버전
+            self.old(self.out, version)
+        self.build()
+        self.assertEqual(self.zips(self.out), {"1.1": "new 1.1", "1.2": "new 1.2"})
+
+    def test_one_version_keeps_the_others(self):
+        for version in "1.1", "1.2":
+            self.old(self.out, version)
+        self.build("1.2")
+        self.assertEqual(self.built, ["1.2"])
+        self.assertEqual(self.zips(self.out), {"1.1": "old 1.1", "1.2": "new 1.2"})
+
+    def test_output_in_dist(self):
+        self.old(self.dist, "1.1")
+        self.build(out=self.dist)
+        self.assertEqual(self.zips(self.dist), {"1.1": "new 1.1", "1.2": "new 1.2"})
+
+    def test_stops_on_errors(self):
+        self.fail = "1.1"
+        with self.assertRaisesRegex(SystemExit, "compile error"):
+            self.build()
+        self.assertEqual(self.built, ["1.1"])
+        with self.assertRaisesRegex(SystemExit, "9.9"):
+            self.build("9.9")
+        entries = self.entries()
+        entries[0]["sha256"] = "0" * 64
+        self.entries(entries)
+        self.built = []
+        with self.assertRaisesRegex(SystemExit, "SHA-256"):
+            self.build()
+        self.assertEqual(self.built, [])
 
 
 class Processor(unittest.TestCase):

@@ -26,6 +26,7 @@ Authorization: Bearer demo-token
 1. [Releases](https://github.com/ejmlf0/hermes-ghidra/releases)에서 쓰는 Ghidra와 **같은 버전**의 zip을 받습니다. 압축은 풀지 않습니다.
 2. Ghidra 프로젝트 창에서 **File → Install Extensions** → 초록 `+` → zip 선택 → OK
 3. Ghidra를 다시 시작합니다.
+4. macOS에서 Ghidra 12.1.4나 12.2를 쓰면 디컴파일러를 [한 번 빌드](TROUBLESHOOTING.md#macos의-ghidra-1214-122에서-디컴파일이-모두-실패함)합니다.
 
 **앱 만들기** (Node.js 22.2 이상)
 

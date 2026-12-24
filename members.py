@@ -19,7 +19,9 @@ FORWARD = ("call", "apply", "bind")     # f.call(this, ...)
 ACCESSORS = ("value", "get", "set")
 MAX_OWNERS = 8                          # 한 자리에 올 수 있는 클래스나 함수가 이보다 많으면 공용 도우미로 보고 쓰지 않는다
 MAX_METHODS = 32                         # 자식 클래스마다 다시 정의한 메서드가 이보다 많으면 this 의 클래스 것만 잇는다
-MAX_CHILDREN = 200
+# 아래 둘은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
+MAX_SHARED = 100                        # 메서드 표나 함수 하나를 함께 쓰는 클래스 수
+MAX_WALK = 300                          # 한 번에 거슬러 올라가거나 내려가는 단계 수
 LOST_NAME = re.compile(r"\A(\?anon_[0-9]+_)*(_callee[0-9]*\$?\Z)?")     # 컴파일러와 Babel 이 붙인 이름
 
 
@@ -107,7 +109,7 @@ class Members:
                 for v in base:
                     if v[0] == "a":
                         elements.setdefault((fid, v), []).append(items)
-        rows, done = {}, set()              # 같은 표를 여러 번 넘기는 번들에서도 표마다 한 번만 읽는다
+        rows, users = {}, {}                # 표 -> 항목들, 표 -> 넘겨받은 소유자들. 여러 번 넘기는 표도 한 번만 읽는다
         for fid, off, callee, args in self._calls():
             if len(args) < 3:
                 continue
@@ -139,9 +141,11 @@ class Members:
                         continue
                     owner = ("f" if t[0] == "f" and static else "p", t[1])
                     for table in found:
-                        if (owner, table) not in done:
-                            done.add((owner, table))
-                            self._add_table(owner, rows[table])
+                        users.setdefault(table, set()).add(owner)
+        for table, owners in users.items():
+            self.tables.update(o for o, _ in rows[table])
+            for owner in owners if len(owners) <= MAX_SHARED else ():
+                self._add_table(owner, rows[table])
         for fid in sorted(self.facts):          # class A extends B
             for child, vals in self.facts[fid].parents:
                 for parent in self._functions(fid, vals):
@@ -149,7 +153,6 @@ class Members:
 
     def _add_table(self, owner, rows):
         for o, key in rows:
-            self.tables.add(o)
             for part in ACCESSORS:
                 fids = self._field_functions(o, part)
                 if part == "value":
@@ -296,12 +299,14 @@ class Members:
             if self._cache[fid, v] is None:
                 return set()
             out |= self._cache[fid, v]
-        return out
+        return out if len(out) <= MAX_SHARED else set()
 
     def _trace(self, fid, value):
         """값이 this 면 그 소유자들, 아니면 None."""
         out, is_this, todo, seen = set(), False, [(fid, value)], {(fid, value)}
         while todo:
+            if len(seen) > MAX_WALK:
+                return None
             f, v = todo.pop()
             after = ()
             if v == ("P", 0):
@@ -351,26 +356,29 @@ class Members:
         self._cache.clear()
 
     # ---- 결과 ----
+    def _levels(self, owner, following):
+        """소유자, 그 부모(자식)들, 또 그 부모(자식)들 순으로 한 단계씩. 다 합쳐 MAX_WALK 를 넘는 단계부터는 보지 않는다."""
+        level, seen = [owner], {owner}
+        while level:
+            yield level
+            if len(seen) + sum(len(following.get(o, ())) for o in level) > MAX_WALK:
+                return
+            level = [x for o in level for x in following.get(o, ()) if not (x in seen or seen.add(x))]
+
     def _lookup(self, owner, name):
         """소유자와 부모에서 가장 가까운 메서드들."""
-        todo, seen = [owner], {owner}
-        while todo:
-            found = set().union(*(self.members.get(o, {}).get(name, ()) for o in todo))
+        for level in self._levels(owner, self.parents):
+            found = set().union(*(self.members.get(o, {}).get(name, ()) for o in level))
             if found:
                 return found
-            todo = [p for o in todo for p in self.parents.get(o, ()) if p not in seen]
-            seen.update(todo)
         return set()
 
     def _overrides(self, owner, name):
         """자식 클래스에서 다시 정의한 메서드들."""
-        found, todo, seen = set(), [owner], {owner}
-        while todo and len(seen) <= MAX_CHILDREN:
-            for c in self.children.get(todo.pop(), ()):
-                if c not in seen:
-                    seen.add(c)
-                    todo.append(c)
-                    found |= self.members.get(c, {}).get(name, set())
+        found = set()
+        for level in self._levels(owner, self.children):
+            for o in level if level != [owner] else ():
+                found |= self.members.get(o, {}).get(name, set())
         return found
 
     def targets(self, fid, vals):

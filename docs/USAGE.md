@@ -27,6 +27,8 @@ React Native 앱의 Hermes 번들을 Ghidra에서 분석하기까지의 전체 �
 2. Ghidra 프로젝트 창에서 **File → Install Extensions** → 초록 `+` → zip 선택 → OK
 3. Ghidra를 다시 시작합니다.
 
+macOS에서 Ghidra 12.1.4나 12.2를 쓰면 디컴파일러를 [한 번 빌드](TROUBLESHOOTING.md#macos의-ghidra-1214-122에서-디컴파일이-모두-실패함)해야 합니다. 배포본에 들어 있지 않습니다.
+
 전에 `<GHIDRA_HOME>/Ghidra/Processors/Hermes`를 복사해 두었다면 지우세요. 그대로 두어도 열리지만, 예전 버전이 남아 있으면 그쪽 정의가 쓰일 수 있고 로그에 `previously defined` 오류가 나옵니다.
 
 ### 열기

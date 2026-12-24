@@ -153,6 +153,7 @@ docs/                                   example, usage guide, troubleshooting, s
 
 - For the converter: Python 3.8+ (no extra packages). The extension does not need Python
 - Ghidra 11.2 or later with the JDK it requires (21 up to 12.1, 25 for 12.2). Tested on 11.2.1, 11.3.2, 11.4.3, 12.0.4, 12.1.4, 12.2
+- On macOS, Ghidra 12.1.4 and 12.2 ship without the native decompiler. Build it once with the Apple command line tools (`xcode-select --install`) and an internet connection: `cd <GHIDRA_HOME>/support/gradle && ./gradlew buildNatives`, then restart Ghidra
 
 ## How it works and limitations
 

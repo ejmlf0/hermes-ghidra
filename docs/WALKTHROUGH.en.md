@@ -26,6 +26,7 @@ Screens and output are from Ghidra 12.1.4 and version 1.13.0 of the extension. T
 1. Download the zip for **exactly your Ghidra version** from [Releases](https://github.com/ejmlf0/hermes-ghidra/releases). Do not unzip it.
 2. In the Ghidra project window, open **File → Install Extensions**, click the green `+`, select the zip and click OK.
 3. Restart Ghidra.
+4. On macOS with Ghidra 12.1.4 or 12.2, build the decompiler once as described under [Requirements](../README.en.md#requirements).
 
 **Build the app** (Node.js 22.2 or later)
 

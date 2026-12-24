@@ -27,6 +27,9 @@ xref.py - 디스어셈블 결과에서 문자열·클로저·호출 상호참조
                                       ("f"·"l" 값) = 그 함수를 만든 환경, ("v", "l" 값) = 그 슬롯에 담긴 환경
     ("l", 환경 값, 슬롯)        환경 슬롯에서 읽은 값
 """
+import functools
+import sys
+import threading
 from collections import namedtuple
 
 from flow import Flow, find_entry, find_modules
@@ -54,6 +57,8 @@ NOT_GUESSED = frozenset(("default", "exports", "call", "apply", "bind"))
 SHORT_NAME = 2                  # 압축 도구가 붙인 것으로 보는 이름의 길이
 MAX_CALL_CANDIDATES = 3         # 속성 이름으로 추정할 때 허용하는 후보 수
 MAX_VAR_TARGETS = 8             # 변수로 찾은 대상이 이보다 많으면 연결하지 않는다 (공용 래퍼 등)
+STACK = 1 << 29                 # 값을 따라가는 재귀에 쓰는 스택 (자바 쪽과 같은 크기)
+MAX_DEPTH = 300000
 MAX_VALUES = 16                 # 레지스터 하나에 대해 기억하는 값의 수
 EMPTY = frozenset()
 THIS = frozenset([("P", 0)])
@@ -421,6 +426,32 @@ def pick_label(func, method_name, module_ids, export_name):
 Xrefs = namedtuple("Xrefs", "refs var_calls call_names modules exports native helpers reexports entry")
 
 
+def _deep(work):
+    """work 를 스택을 크게 잡은 스레드에서 돌린다. 서로 결과를 돌려주는 함수가 길게 이어지면 값을 따라가는 재귀가 깊다."""
+    def run(*args):
+        done = []
+
+        def call():
+            try:
+                done.append((work(*args), None))
+            except BaseException as e:
+                done.append((None, e))
+        limit, size = sys.getrecursionlimit(), threading.stack_size(STACK)
+        try:
+            sys.setrecursionlimit(MAX_DEPTH)
+            t = threading.Thread(target=call, daemon=True)
+            t.start()
+            t.join()
+        finally:
+            sys.setrecursionlimit(limit)
+            threading.stack_size(size)
+        if done[0][1]:
+            raise done[0][1]
+        return done[0][0]
+    return functools.wraps(work)(run)
+
+
+@_deep
 def build_refs(hf, funcs, codes):
     """상호참조 목록을 만든다. funcs: 함수 메타 목록, codes: {함수 id: 명령 목록}
     funcs 의 assigned_names 와 label 을 채운다.

@@ -27,7 +27,9 @@ final class Members {
     private static final List<String> ACCESSORS = List.of("value", "get", "set");
     private static final int MAX_OWNERS = 8;        // 이보다 많으면 공용 도우미로 보고 쓰지 않는다
     private static final int MAX_METHODS = 32;      // 다시 정의한 메서드가 이보다 많으면 this 의 클래스 것만 잇는다
-    private static final int MAX_CHILDREN = 200;
+    // 아래 둘은 일부러 만든 번들에서 곱으로 느려지지 않게 한다. 넘으면 그 자리는 모르는 것으로 둔다
+    private static final int MAX_SHARED = 100;      // 메서드 표나 함수 하나를 함께 쓰는 클래스 수
+    private static final int MAX_WALK = 300;        // 한 번에 거슬러 올라가거나 내려가는 단계 수
     /** 컴파일러와 Babel 이 붙인 이름 */
     private static final Pattern LOST_NAME = Pattern.compile("\\A(\\?anon_[0-9]+_)*(_callee[0-9]*\\$?\\z)?");
     private static final Tup DEFINE = Tup.of("b", "Object.defineProperty"), ASSIGN = Tup.of("b", "Object.assign");
@@ -131,7 +133,7 @@ final class Members {
             }
         });
         Map<Tup, List<Row>> rows = new HashMap<>();             // 같은 표를 여러 번 넘기는 번들에서도 표마다 한 번만 읽는다
-        Set<Tup> done = new HashSet<>();
+        Map<Tup, Set<Tup>> users = new LinkedHashMap<>();       // 표 -> 넘겨받은 소유자들
         for (Call c : calls) {
             long fid = c.function;
             List<Set<Tup>> args = c.args;
@@ -150,9 +152,13 @@ final class Members {
                 }
             }
             for (int i = 2; i < Math.min(4, args.size()); i++) {
-                if (args.get(i).stream().anyMatch(v -> v.is("a"))) readTable(c, args.get(i), i == 3, statics, elements, rows, done);
+                if (args.get(i).stream().anyMatch(v -> v.is("a"))) readTable(c, args.get(i), i == 3, statics, elements, rows, users);
             }
         }
+        users.forEach((table, owners) -> {
+            for (Row row : rows.get(table)) tables.add(row.object);
+            if (owners.size() <= MAX_SHARED) for (Tup owner : owners) addTable(owner, rows.get(table));
+        });
         for (long fid : new TreeSet<>(facts.keySet())) {        // class A extends B
             for (Facts.Parent p : facts.get(fid).parents) {
                 for (long parent : functions(fid, p.vals())) extend(p.function(), parent);
@@ -161,7 +167,7 @@ final class Members {
     }
 
     private void readTable(Call c, Set<Tup> vals, boolean second, Set<Long> statics,
-            Map<Tup, List<Set<Tup>>> elements, Map<Tup, List<Row>> rows, Set<Tup> done) {
+            Map<Tup, List<Set<Tup>>> elements, Map<Tup, List<Row>> rows, Map<Tup, Set<Tup>> users) {
         long fid = c.function;
         List<Tup> found = new ArrayList<>();                    // 항목이 있는 표들
         for (Tup v : Tup.ordered(vals)) {
@@ -184,13 +190,12 @@ final class Members {
         for (Tup t : flow.reach(fid, c.args.get(1))) {
             if (!t.is("f") && !t.is("p")) continue;
             Tup owner = Tup.of(t.is("f") && isStatic ? "f" : "p", t.at(1));
-            for (Tup table : found) if (done.add(Tup.of(owner, table))) addTable(owner, rows.get(table));
+            for (Tup table : found) users.computeIfAbsent(table, k -> new HashSet<>()).add(owner);
         }
     }
 
     private void addTable(Tup owner, List<Row> rows) {
         for (Row row : rows) {
-            tables.add(row.object);
             for (String part : ACCESSORS) {
                 List<Long> fids = fieldFunctions(row.object, part);
                 if (part.equals("value")) member(owner, row.key, fids);
@@ -388,7 +393,7 @@ final class Members {
             if (found == null) return Set.of();
             out.addAll(found);
         }
-        return out;
+        return out.size() <= MAX_SHARED ? out : Set.of();
     }
 
     /** (함수 id, 값) 이 this 면 그 소유자들, 아니면 null. */
@@ -397,6 +402,7 @@ final class Members {
         boolean isThis = false;
         List<Tup> todo = new ArrayList<>(List.of(start));
         while (!todo.isEmpty()) {
+            if (seen.size() > MAX_WALK) return null;
             Tup x = todo.remove(todo.size() - 1), v = x.tup(1);
             long f = x.num(0);
             Collection<Tup> after = List.of();
@@ -464,17 +470,23 @@ final class Members {
         return members.getOrDefault(owner, Map.of()).getOrDefault(name, Set.of());
     }
 
+    /** 다음 단계의 부모(자식)들. 지금까지 본 것과 합쳐 MAX_WALK 를 넘으면 더 보지 않는다. */
+    private static List<Tup> step(List<Tup> level, Map<Tup, List<Tup>> following, Set<Tup> seen) {
+        int size = seen.size();
+        for (Tup o : level) size += following.getOrDefault(o, List.of()).size();
+        List<Tup> out = new ArrayList<>();
+        if (size > MAX_WALK) return out;
+        for (Tup o : level) for (Tup x : following.getOrDefault(o, List.of())) if (seen.add(x)) out.add(x);
+        return out;
+    }
+
     /** 소유자와 부모에서 가장 가까운 메서드들 */
     private Set<Long> lookup(Tup owner, String name) {
-        List<Tup> todo = List.of(owner);
-        Set<Tup> seen = new HashSet<>(todo);
-        while (!todo.isEmpty()) {
+        Set<Tup> seen = new HashSet<>(Set.of(owner));
+        for (List<Tup> level = List.of(owner); !level.isEmpty(); level = step(level, parents, seen)) {
             Set<Long> found = new HashSet<>();
-            for (Tup o : todo) found.addAll(at(o, name));
+            for (Tup o : level) found.addAll(at(o, name));
             if (!found.isEmpty()) return found;
-            List<Tup> up = new ArrayList<>();
-            for (Tup o : todo) for (Tup p : parents.getOrDefault(o, List.of())) if (seen.add(p)) up.add(p);
-            todo = up;
         }
         return Set.of();
     }
@@ -482,14 +494,9 @@ final class Members {
     /** 자식 클래스에서 다시 정의한 메서드들 */
     private Set<Long> overrides(Tup owner, String name) {
         Set<Long> found = new HashSet<>();
-        List<Tup> todo = new ArrayList<>(List.of(owner));
-        Set<Tup> seen = new HashSet<>(todo);
-        while (!todo.isEmpty() && seen.size() <= MAX_CHILDREN) {
-            for (Tup c : children.getOrDefault(todo.remove(todo.size() - 1), List.of())) {
-                if (!seen.add(c)) continue;
-                todo.add(c);
-                found.addAll(at(c, name));
-            }
+        Set<Tup> seen = new HashSet<>(Set.of(owner));
+        for (List<Tup> level = step(List.of(owner), children, seen); !level.isEmpty(); level = step(level, children, seen)) {
+            for (Tup o : level) found.addAll(at(o, name));
         }
         return found;
     }
