@@ -1613,6 +1613,845 @@ function f396() { return f397(); }
 function f397() { return f398(); }
 function f398() { return f399(); }
 function f399() { return f400(); }
-function f400() { return {end: function deep_end() { return 6; }}; }
+function f400() { return f401(); }
+function f401() { return f402(); }
+function f402() { return f403(); }
+function f403() { return f404(); }
+function f404() { return f405(); }
+function f405() { return f406(); }
+function f406() { return f407(); }
+function f407() { return f408(); }
+function f408() { return f409(); }
+function f409() { return f410(); }
+function f410() { return f411(); }
+function f411() { return f412(); }
+function f412() { return f413(); }
+function f413() { return f414(); }
+function f414() { return f415(); }
+function f415() { return f416(); }
+function f416() { return f417(); }
+function f417() { return f418(); }
+function f418() { return f419(); }
+function f419() { return f420(); }
+function f420() { return f421(); }
+function f421() { return f422(); }
+function f422() { return f423(); }
+function f423() { return f424(); }
+function f424() { return f425(); }
+function f425() { return f426(); }
+function f426() { return f427(); }
+function f427() { return f428(); }
+function f428() { return f429(); }
+function f429() { return f430(); }
+function f430() { return f431(); }
+function f431() { return f432(); }
+function f432() { return f433(); }
+function f433() { return f434(); }
+function f434() { return f435(); }
+function f435() { return f436(); }
+function f436() { return f437(); }
+function f437() { return f438(); }
+function f438() { return f439(); }
+function f439() { return f440(); }
+function f440() { return f441(); }
+function f441() { return f442(); }
+function f442() { return f443(); }
+function f443() { return f444(); }
+function f444() { return f445(); }
+function f445() { return f446(); }
+function f446() { return f447(); }
+function f447() { return f448(); }
+function f448() { return f449(); }
+function f449() { return f450(); }
+function f450() { return f451(); }
+function f451() { return f452(); }
+function f452() { return f453(); }
+function f453() { return f454(); }
+function f454() { return f455(); }
+function f455() { return f456(); }
+function f456() { return f457(); }
+function f457() { return f458(); }
+function f458() { return f459(); }
+function f459() { return f460(); }
+function f460() { return f461(); }
+function f461() { return f462(); }
+function f462() { return f463(); }
+function f463() { return f464(); }
+function f464() { return f465(); }
+function f465() { return f466(); }
+function f466() { return f467(); }
+function f467() { return f468(); }
+function f468() { return f469(); }
+function f469() { return f470(); }
+function f470() { return f471(); }
+function f471() { return f472(); }
+function f472() { return f473(); }
+function f473() { return f474(); }
+function f474() { return f475(); }
+function f475() { return f476(); }
+function f476() { return f477(); }
+function f477() { return f478(); }
+function f478() { return f479(); }
+function f479() { return f480(); }
+function f480() { return f481(); }
+function f481() { return f482(); }
+function f482() { return f483(); }
+function f483() { return f484(); }
+function f484() { return f485(); }
+function f485() { return f486(); }
+function f486() { return f487(); }
+function f487() { return f488(); }
+function f488() { return f489(); }
+function f489() { return f490(); }
+function f490() { return f491(); }
+function f491() { return f492(); }
+function f492() { return f493(); }
+function f493() { return f494(); }
+function f494() { return f495(); }
+function f495() { return f496(); }
+function f496() { return f497(); }
+function f497() { return f498(); }
+function f498() { return f499(); }
+function f499() { return f500(); }
+function f500() { return f501(); }
+function f501() { return f502(); }
+function f502() { return f503(); }
+function f503() { return f504(); }
+function f504() { return f505(); }
+function f505() { return f506(); }
+function f506() { return f507(); }
+function f507() { return f508(); }
+function f508() { return f509(); }
+function f509() { return f510(); }
+function f510() { return f511(); }
+function f511() { return f512(); }
+function f512() { return f513(); }
+function f513() { return f514(); }
+function f514() { return f515(); }
+function f515() { return f516(); }
+function f516() { return f517(); }
+function f517() { return f518(); }
+function f518() { return f519(); }
+function f519() { return f520(); }
+function f520() { return f521(); }
+function f521() { return f522(); }
+function f522() { return f523(); }
+function f523() { return f524(); }
+function f524() { return f525(); }
+function f525() { return f526(); }
+function f526() { return f527(); }
+function f527() { return f528(); }
+function f528() { return f529(); }
+function f529() { return f530(); }
+function f530() { return f531(); }
+function f531() { return f532(); }
+function f532() { return f533(); }
+function f533() { return f534(); }
+function f534() { return f535(); }
+function f535() { return f536(); }
+function f536() { return f537(); }
+function f537() { return f538(); }
+function f538() { return f539(); }
+function f539() { return f540(); }
+function f540() { return f541(); }
+function f541() { return f542(); }
+function f542() { return f543(); }
+function f543() { return f544(); }
+function f544() { return f545(); }
+function f545() { return f546(); }
+function f546() { return f547(); }
+function f547() { return f548(); }
+function f548() { return f549(); }
+function f549() { return f550(); }
+function f550() { return f551(); }
+function f551() { return f552(); }
+function f552() { return f553(); }
+function f553() { return f554(); }
+function f554() { return f555(); }
+function f555() { return f556(); }
+function f556() { return f557(); }
+function f557() { return f558(); }
+function f558() { return f559(); }
+function f559() { return f560(); }
+function f560() { return f561(); }
+function f561() { return f562(); }
+function f562() { return f563(); }
+function f563() { return f564(); }
+function f564() { return f565(); }
+function f565() { return f566(); }
+function f566() { return f567(); }
+function f567() { return f568(); }
+function f568() { return f569(); }
+function f569() { return f570(); }
+function f570() { return f571(); }
+function f571() { return f572(); }
+function f572() { return f573(); }
+function f573() { return f574(); }
+function f574() { return f575(); }
+function f575() { return f576(); }
+function f576() { return f577(); }
+function f577() { return f578(); }
+function f578() { return f579(); }
+function f579() { return f580(); }
+function f580() { return f581(); }
+function f581() { return f582(); }
+function f582() { return f583(); }
+function f583() { return f584(); }
+function f584() { return f585(); }
+function f585() { return f586(); }
+function f586() { return f587(); }
+function f587() { return f588(); }
+function f588() { return f589(); }
+function f589() { return f590(); }
+function f590() { return f591(); }
+function f591() { return f592(); }
+function f592() { return f593(); }
+function f593() { return f594(); }
+function f594() { return f595(); }
+function f595() { return f596(); }
+function f596() { return f597(); }
+function f597() { return f598(); }
+function f598() { return f599(); }
+function f599() { return f600(); }
+function f600() { return f601(); }
+function f601() { return f602(); }
+function f602() { return f603(); }
+function f603() { return f604(); }
+function f604() { return f605(); }
+function f605() { return f606(); }
+function f606() { return f607(); }
+function f607() { return f608(); }
+function f608() { return f609(); }
+function f609() { return f610(); }
+function f610() { return f611(); }
+function f611() { return f612(); }
+function f612() { return f613(); }
+function f613() { return f614(); }
+function f614() { return f615(); }
+function f615() { return f616(); }
+function f616() { return f617(); }
+function f617() { return f618(); }
+function f618() { return f619(); }
+function f619() { return f620(); }
+function f620() { return f621(); }
+function f621() { return f622(); }
+function f622() { return f623(); }
+function f623() { return f624(); }
+function f624() { return f625(); }
+function f625() { return f626(); }
+function f626() { return f627(); }
+function f627() { return f628(); }
+function f628() { return f629(); }
+function f629() { return f630(); }
+function f630() { return f631(); }
+function f631() { return f632(); }
+function f632() { return f633(); }
+function f633() { return f634(); }
+function f634() { return f635(); }
+function f635() { return f636(); }
+function f636() { return f637(); }
+function f637() { return f638(); }
+function f638() { return f639(); }
+function f639() { return f640(); }
+function f640() { return f641(); }
+function f641() { return f642(); }
+function f642() { return f643(); }
+function f643() { return f644(); }
+function f644() { return f645(); }
+function f645() { return f646(); }
+function f646() { return f647(); }
+function f647() { return f648(); }
+function f648() { return f649(); }
+function f649() { return f650(); }
+function f650() { return f651(); }
+function f651() { return f652(); }
+function f652() { return f653(); }
+function f653() { return f654(); }
+function f654() { return f655(); }
+function f655() { return f656(); }
+function f656() { return f657(); }
+function f657() { return f658(); }
+function f658() { return f659(); }
+function f659() { return f660(); }
+function f660() { return f661(); }
+function f661() { return f662(); }
+function f662() { return f663(); }
+function f663() { return f664(); }
+function f664() { return f665(); }
+function f665() { return f666(); }
+function f666() { return f667(); }
+function f667() { return f668(); }
+function f668() { return f669(); }
+function f669() { return f670(); }
+function f670() { return f671(); }
+function f671() { return f672(); }
+function f672() { return f673(); }
+function f673() { return f674(); }
+function f674() { return f675(); }
+function f675() { return f676(); }
+function f676() { return f677(); }
+function f677() { return f678(); }
+function f678() { return f679(); }
+function f679() { return f680(); }
+function f680() { return f681(); }
+function f681() { return f682(); }
+function f682() { return f683(); }
+function f683() { return f684(); }
+function f684() { return f685(); }
+function f685() { return f686(); }
+function f686() { return f687(); }
+function f687() { return f688(); }
+function f688() { return f689(); }
+function f689() { return f690(); }
+function f690() { return f691(); }
+function f691() { return f692(); }
+function f692() { return f693(); }
+function f693() { return f694(); }
+function f694() { return f695(); }
+function f695() { return f696(); }
+function f696() { return f697(); }
+function f697() { return f698(); }
+function f698() { return f699(); }
+function f699() { return f700(); }
+function f700() { return f701(); }
+function f701() { return f702(); }
+function f702() { return f703(); }
+function f703() { return f704(); }
+function f704() { return f705(); }
+function f705() { return f706(); }
+function f706() { return f707(); }
+function f707() { return f708(); }
+function f708() { return f709(); }
+function f709() { return f710(); }
+function f710() { return f711(); }
+function f711() { return f712(); }
+function f712() { return f713(); }
+function f713() { return f714(); }
+function f714() { return f715(); }
+function f715() { return f716(); }
+function f716() { return f717(); }
+function f717() { return f718(); }
+function f718() { return f719(); }
+function f719() { return f720(); }
+function f720() { return f721(); }
+function f721() { return f722(); }
+function f722() { return f723(); }
+function f723() { return f724(); }
+function f724() { return f725(); }
+function f725() { return f726(); }
+function f726() { return f727(); }
+function f727() { return f728(); }
+function f728() { return f729(); }
+function f729() { return f730(); }
+function f730() { return f731(); }
+function f731() { return f732(); }
+function f732() { return f733(); }
+function f733() { return f734(); }
+function f734() { return f735(); }
+function f735() { return f736(); }
+function f736() { return f737(); }
+function f737() { return f738(); }
+function f738() { return f739(); }
+function f739() { return f740(); }
+function f740() { return f741(); }
+function f741() { return f742(); }
+function f742() { return f743(); }
+function f743() { return f744(); }
+function f744() { return f745(); }
+function f745() { return f746(); }
+function f746() { return f747(); }
+function f747() { return f748(); }
+function f748() { return f749(); }
+function f749() { return f750(); }
+function f750() { return f751(); }
+function f751() { return f752(); }
+function f752() { return f753(); }
+function f753() { return f754(); }
+function f754() { return f755(); }
+function f755() { return f756(); }
+function f756() { return f757(); }
+function f757() { return f758(); }
+function f758() { return f759(); }
+function f759() { return f760(); }
+function f760() { return f761(); }
+function f761() { return f762(); }
+function f762() { return f763(); }
+function f763() { return f764(); }
+function f764() { return f765(); }
+function f765() { return f766(); }
+function f766() { return f767(); }
+function f767() { return f768(); }
+function f768() { return f769(); }
+function f769() { return f770(); }
+function f770() { return f771(); }
+function f771() { return f772(); }
+function f772() { return f773(); }
+function f773() { return f774(); }
+function f774() { return f775(); }
+function f775() { return f776(); }
+function f776() { return f777(); }
+function f777() { return f778(); }
+function f778() { return f779(); }
+function f779() { return f780(); }
+function f780() { return f781(); }
+function f781() { return f782(); }
+function f782() { return f783(); }
+function f783() { return f784(); }
+function f784() { return f785(); }
+function f785() { return f786(); }
+function f786() { return f787(); }
+function f787() { return f788(); }
+function f788() { return f789(); }
+function f789() { return f790(); }
+function f790() { return f791(); }
+function f791() { return f792(); }
+function f792() { return f793(); }
+function f793() { return f794(); }
+function f794() { return f795(); }
+function f795() { return f796(); }
+function f796() { return f797(); }
+function f797() { return f798(); }
+function f798() { return f799(); }
+function f799() { return f800(); }
+function f800() { return f801(); }
+function f801() { return f802(); }
+function f802() { return f803(); }
+function f803() { return f804(); }
+function f804() { return f805(); }
+function f805() { return f806(); }
+function f806() { return f807(); }
+function f807() { return f808(); }
+function f808() { return f809(); }
+function f809() { return f810(); }
+function f810() { return f811(); }
+function f811() { return f812(); }
+function f812() { return f813(); }
+function f813() { return f814(); }
+function f814() { return f815(); }
+function f815() { return f816(); }
+function f816() { return f817(); }
+function f817() { return f818(); }
+function f818() { return f819(); }
+function f819() { return f820(); }
+function f820() { return f821(); }
+function f821() { return f822(); }
+function f822() { return f823(); }
+function f823() { return f824(); }
+function f824() { return f825(); }
+function f825() { return f826(); }
+function f826() { return f827(); }
+function f827() { return f828(); }
+function f828() { return f829(); }
+function f829() { return f830(); }
+function f830() { return f831(); }
+function f831() { return f832(); }
+function f832() { return f833(); }
+function f833() { return f834(); }
+function f834() { return f835(); }
+function f835() { return f836(); }
+function f836() { return f837(); }
+function f837() { return f838(); }
+function f838() { return f839(); }
+function f839() { return f840(); }
+function f840() { return f841(); }
+function f841() { return f842(); }
+function f842() { return f843(); }
+function f843() { return f844(); }
+function f844() { return f845(); }
+function f845() { return f846(); }
+function f846() { return f847(); }
+function f847() { return f848(); }
+function f848() { return f849(); }
+function f849() { return f850(); }
+function f850() { return f851(); }
+function f851() { return f852(); }
+function f852() { return f853(); }
+function f853() { return f854(); }
+function f854() { return f855(); }
+function f855() { return f856(); }
+function f856() { return f857(); }
+function f857() { return f858(); }
+function f858() { return f859(); }
+function f859() { return f860(); }
+function f860() { return f861(); }
+function f861() { return f862(); }
+function f862() { return f863(); }
+function f863() { return f864(); }
+function f864() { return f865(); }
+function f865() { return f866(); }
+function f866() { return f867(); }
+function f867() { return f868(); }
+function f868() { return f869(); }
+function f869() { return f870(); }
+function f870() { return f871(); }
+function f871() { return f872(); }
+function f872() { return f873(); }
+function f873() { return f874(); }
+function f874() { return f875(); }
+function f875() { return f876(); }
+function f876() { return f877(); }
+function f877() { return f878(); }
+function f878() { return f879(); }
+function f879() { return f880(); }
+function f880() { return f881(); }
+function f881() { return f882(); }
+function f882() { return f883(); }
+function f883() { return f884(); }
+function f884() { return f885(); }
+function f885() { return f886(); }
+function f886() { return f887(); }
+function f887() { return f888(); }
+function f888() { return f889(); }
+function f889() { return f890(); }
+function f890() { return f891(); }
+function f891() { return f892(); }
+function f892() { return f893(); }
+function f893() { return f894(); }
+function f894() { return f895(); }
+function f895() { return f896(); }
+function f896() { return f897(); }
+function f897() { return f898(); }
+function f898() { return f899(); }
+function f899() { return f900(); }
+function f900() { return f901(); }
+function f901() { return f902(); }
+function f902() { return f903(); }
+function f903() { return f904(); }
+function f904() { return f905(); }
+function f905() { return f906(); }
+function f906() { return f907(); }
+function f907() { return f908(); }
+function f908() { return f909(); }
+function f909() { return f910(); }
+function f910() { return f911(); }
+function f911() { return f912(); }
+function f912() { return f913(); }
+function f913() { return f914(); }
+function f914() { return f915(); }
+function f915() { return f916(); }
+function f916() { return f917(); }
+function f917() { return f918(); }
+function f918() { return f919(); }
+function f919() { return f920(); }
+function f920() { return f921(); }
+function f921() { return f922(); }
+function f922() { return f923(); }
+function f923() { return f924(); }
+function f924() { return f925(); }
+function f925() { return f926(); }
+function f926() { return f927(); }
+function f927() { return f928(); }
+function f928() { return f929(); }
+function f929() { return f930(); }
+function f930() { return f931(); }
+function f931() { return f932(); }
+function f932() { return f933(); }
+function f933() { return f934(); }
+function f934() { return f935(); }
+function f935() { return f936(); }
+function f936() { return f937(); }
+function f937() { return f938(); }
+function f938() { return f939(); }
+function f939() { return f940(); }
+function f940() { return f941(); }
+function f941() { return f942(); }
+function f942() { return f943(); }
+function f943() { return f944(); }
+function f944() { return f945(); }
+function f945() { return f946(); }
+function f946() { return f947(); }
+function f947() { return f948(); }
+function f948() { return f949(); }
+function f949() { return f950(); }
+function f950() { return f951(); }
+function f951() { return f952(); }
+function f952() { return f953(); }
+function f953() { return f954(); }
+function f954() { return f955(); }
+function f955() { return f956(); }
+function f956() { return f957(); }
+function f957() { return f958(); }
+function f958() { return f959(); }
+function f959() { return f960(); }
+function f960() { return f961(); }
+function f961() { return f962(); }
+function f962() { return f963(); }
+function f963() { return f964(); }
+function f964() { return f965(); }
+function f965() { return f966(); }
+function f966() { return f967(); }
+function f967() { return f968(); }
+function f968() { return f969(); }
+function f969() { return f970(); }
+function f970() { return f971(); }
+function f971() { return f972(); }
+function f972() { return f973(); }
+function f973() { return f974(); }
+function f974() { return f975(); }
+function f975() { return f976(); }
+function f976() { return f977(); }
+function f977() { return f978(); }
+function f978() { return f979(); }
+function f979() { return f980(); }
+function f980() { return f981(); }
+function f981() { return f982(); }
+function f982() { return f983(); }
+function f983() { return f984(); }
+function f984() { return f985(); }
+function f985() { return f986(); }
+function f986() { return f987(); }
+function f987() { return f988(); }
+function f988() { return f989(); }
+function f989() { return f990(); }
+function f990() { return f991(); }
+function f991() { return f992(); }
+function f992() { return f993(); }
+function f993() { return f994(); }
+function f994() { return f995(); }
+function f995() { return f996(); }
+function f996() { return f997(); }
+function f997() { return f998(); }
+function f998() { return f999(); }
+function f999() { return f1000(); }
+function f1000() { return f1001(); }
+function f1001() { return f1002(); }
+function f1002() { return f1003(); }
+function f1003() { return f1004(); }
+function f1004() { return f1005(); }
+function f1005() { return f1006(); }
+function f1006() { return f1007(); }
+function f1007() { return f1008(); }
+function f1008() { return f1009(); }
+function f1009() { return f1010(); }
+function f1010() { return f1011(); }
+function f1011() { return f1012(); }
+function f1012() { return f1013(); }
+function f1013() { return f1014(); }
+function f1014() { return f1015(); }
+function f1015() { return f1016(); }
+function f1016() { return f1017(); }
+function f1017() { return f1018(); }
+function f1018() { return f1019(); }
+function f1019() { return f1020(); }
+function f1020() { return f1021(); }
+function f1021() { return f1022(); }
+function f1022() { return f1023(); }
+function f1023() { return f1024(); }
+function f1024() { return f1025(); }
+function f1025() { return f1026(); }
+function f1026() { return f1027(); }
+function f1027() { return f1028(); }
+function f1028() { return f1029(); }
+function f1029() { return f1030(); }
+function f1030() { return f1031(); }
+function f1031() { return f1032(); }
+function f1032() { return f1033(); }
+function f1033() { return f1034(); }
+function f1034() { return f1035(); }
+function f1035() { return f1036(); }
+function f1036() { return f1037(); }
+function f1037() { return f1038(); }
+function f1038() { return f1039(); }
+function f1039() { return f1040(); }
+function f1040() { return f1041(); }
+function f1041() { return f1042(); }
+function f1042() { return f1043(); }
+function f1043() { return f1044(); }
+function f1044() { return f1045(); }
+function f1045() { return f1046(); }
+function f1046() { return f1047(); }
+function f1047() { return f1048(); }
+function f1048() { return f1049(); }
+function f1049() { return f1050(); }
+function f1050() { return f1051(); }
+function f1051() { return f1052(); }
+function f1052() { return f1053(); }
+function f1053() { return f1054(); }
+function f1054() { return f1055(); }
+function f1055() { return f1056(); }
+function f1056() { return f1057(); }
+function f1057() { return f1058(); }
+function f1058() { return f1059(); }
+function f1059() { return f1060(); }
+function f1060() { return f1061(); }
+function f1061() { return f1062(); }
+function f1062() { return f1063(); }
+function f1063() { return f1064(); }
+function f1064() { return f1065(); }
+function f1065() { return f1066(); }
+function f1066() { return f1067(); }
+function f1067() { return f1068(); }
+function f1068() { return f1069(); }
+function f1069() { return f1070(); }
+function f1070() { return f1071(); }
+function f1071() { return f1072(); }
+function f1072() { return f1073(); }
+function f1073() { return f1074(); }
+function f1074() { return f1075(); }
+function f1075() { return f1076(); }
+function f1076() { return f1077(); }
+function f1077() { return f1078(); }
+function f1078() { return f1079(); }
+function f1079() { return f1080(); }
+function f1080() { return f1081(); }
+function f1081() { return f1082(); }
+function f1082() { return f1083(); }
+function f1083() { return f1084(); }
+function f1084() { return f1085(); }
+function f1085() { return f1086(); }
+function f1086() { return f1087(); }
+function f1087() { return f1088(); }
+function f1088() { return f1089(); }
+function f1089() { return f1090(); }
+function f1090() { return f1091(); }
+function f1091() { return f1092(); }
+function f1092() { return f1093(); }
+function f1093() { return f1094(); }
+function f1094() { return f1095(); }
+function f1095() { return f1096(); }
+function f1096() { return f1097(); }
+function f1097() { return f1098(); }
+function f1098() { return f1099(); }
+function f1099() { return f1100(); }
+function f1100() { return {end: function deep_end() { return 6; }}; }
 list.push(function deep_run() { return f0().end(); });
+})();
+(function () {
+var flag = globalThis.flag;
+function Cat() { 'noinline'; this.cat = 1; }
+Cat.prototype.either = function either_cat() { 'noinline'; return 'either cat'; };
+function Dog() { 'noinline'; this.dog = 1; }
+Dog.prototype.either = function either_dog() { 'noinline'; return 'either dog'; };
+var Either = (function (Super) {
+  'noinline';
+  function Either() { 'noinline'; this.either = 1; }
+  Either.prototype = Object.create(Super.prototype);
+  return Either;
+})(flag ? Cat : Dog);
+list.push(function either_run() { return new Either().either(); });
+})();
+(function () {
+function Cat() { 'noinline'; this.cat = 1; }
+Cat.prototype.inner = function inner_cat() { 'noinline'; return 'inner cat'; };
+function Dog() { 'noinline'; this.dog = 1; }
+Dog.prototype.inner = function inner_dog() { 'noinline'; return 'inner dog'; };
+function inherit(child, parent) {
+  'noinline';
+  function apply() { 'noinline'; child.prototype = Object.create(parent.prototype); }
+  apply();
+}
+function Lion() { 'noinline'; this.lion = 1; }
+inherit(Lion, Cat);
+function Wolf() { 'noinline'; this.wolf = 1; }
+inherit(Wolf, Dog);
+list.push(function inner_lion_run() { return new Lion().inner(); }, function inner_wolf_run() { return new Wolf().inner(); });
+})();
+(function () {
+var flag = globalThis.flag, Base;
+Base = function B0() { 'noinline'; }; Base.prototype.slot = function slot_base() { 'noinline'; return 'slot'; };
+if (flag === 1) Base = function B1() { 'noinline'; };
+if (flag === 2) Base = function B2() { 'noinline'; };
+if (flag === 3) Base = function B3() { 'noinline'; };
+if (flag === 4) Base = function B4() { 'noinline'; };
+if (flag === 5) Base = function B5() { 'noinline'; };
+if (flag === 6) Base = function B6() { 'noinline'; };
+if (flag === 7) Base = function B7() { 'noinline'; };
+if (flag === 8) Base = function B8() { 'noinline'; };
+if (flag === 9) Base = function B9() { 'noinline'; };
+if (flag === 10) Base = function B10() { 'noinline'; };
+if (flag === 11) Base = function B11() { 'noinline'; };
+if (flag === 12) Base = function B12() { 'noinline'; };
+if (flag === 13) Base = function B13() { 'noinline'; };
+if (flag === 14) Base = function B14() { 'noinline'; };
+if (flag === 15) Base = function B15() { 'noinline'; };
+if (flag === 16) Base = function B16() { 'noinline'; };
+if (flag === 17) Base = function B17() { 'noinline'; };
+if (flag === 18) Base = function B18() { 'noinline'; };
+if (flag === 19) Base = function B19() { 'noinline'; };
+if (flag === 20) Base = function B20() { 'noinline'; };
+if (flag === 21) Base = function B21() { 'noinline'; };
+if (flag === 22) Base = function B22() { 'noinline'; };
+if (flag === 23) Base = function B23() { 'noinline'; };
+if (flag === 24) Base = function B24() { 'noinline'; };
+if (flag === 25) Base = function B25() { 'noinline'; };
+if (flag === 26) Base = function B26() { 'noinline'; };
+if (flag === 27) Base = function B27() { 'noinline'; };
+if (flag === 28) Base = function B28() { 'noinline'; };
+if (flag === 29) Base = function B29() { 'noinline'; };
+if (flag === 30) Base = function B30() { 'noinline'; };
+if (flag === 31) Base = function B31() { 'noinline'; };
+if (flag === 32) Base = function B32() { 'noinline'; };
+if (flag === 33) Base = function B33() { 'noinline'; };
+if (flag === 34) Base = function B34() { 'noinline'; };
+if (flag === 35) Base = function B35() { 'noinline'; };
+if (flag === 36) Base = function B36() { 'noinline'; };
+if (flag === 37) Base = function B37() { 'noinline'; };
+if (flag === 38) Base = function B38() { 'noinline'; };
+if (flag === 39) Base = function B39() { 'noinline'; };
+if (flag === 40) Base = function B40() { 'noinline'; };
+if (flag === 41) Base = function B41() { 'noinline'; };
+if (flag === 42) Base = function B42() { 'noinline'; };
+if (flag === 43) Base = function B43() { 'noinline'; };
+if (flag === 44) Base = function B44() { 'noinline'; };
+if (flag === 45) Base = function B45() { 'noinline'; };
+if (flag === 46) Base = function B46() { 'noinline'; };
+if (flag === 47) Base = function B47() { 'noinline'; };
+if (flag === 48) Base = function B48() { 'noinline'; };
+if (flag === 49) Base = function B49() { 'noinline'; };
+if (flag === 50) Base = function B50() { 'noinline'; };
+if (flag === 51) Base = function B51() { 'noinline'; };
+if (flag === 52) Base = function B52() { 'noinline'; };
+if (flag === 53) Base = function B53() { 'noinline'; };
+if (flag === 54) Base = function B54() { 'noinline'; };
+if (flag === 55) Base = function B55() { 'noinline'; };
+if (flag === 56) Base = function B56() { 'noinline'; };
+if (flag === 57) Base = function B57() { 'noinline'; };
+if (flag === 58) Base = function B58() { 'noinline'; };
+if (flag === 59) Base = function B59() { 'noinline'; };
+if (flag === 60) Base = function B60() { 'noinline'; };
+if (flag === 61) Base = function B61() { 'noinline'; };
+if (flag === 62) Base = function B62() { 'noinline'; };
+if (flag === 63) Base = function B63() { 'noinline'; };
+if (flag === 64) Base = function B64() { 'noinline'; };
+if (flag === 65) Base = function B65() { 'noinline'; };
+if (flag === 66) Base = function B66() { 'noinline'; };
+if (flag === 67) Base = function B67() { 'noinline'; };
+if (flag === 68) Base = function B68() { 'noinline'; };
+if (flag === 69) Base = function B69() { 'noinline'; };
+if (flag === 70) Base = function B70() { 'noinline'; };
+if (flag === 71) Base = function B71() { 'noinline'; };
+if (flag === 72) Base = function B72() { 'noinline'; };
+if (flag === 73) Base = function B73() { 'noinline'; };
+if (flag === 74) Base = function B74() { 'noinline'; };
+if (flag === 75) Base = function B75() { 'noinline'; };
+if (flag === 76) Base = function B76() { 'noinline'; };
+if (flag === 77) Base = function B77() { 'noinline'; };
+if (flag === 78) Base = function B78() { 'noinline'; };
+if (flag === 79) Base = function B79() { 'noinline'; };
+if (flag === 80) Base = function B80() { 'noinline'; };
+if (flag === 81) Base = function B81() { 'noinline'; };
+if (flag === 82) Base = function B82() { 'noinline'; };
+if (flag === 83) Base = function B83() { 'noinline'; };
+if (flag === 84) Base = function B84() { 'noinline'; };
+if (flag === 85) Base = function B85() { 'noinline'; };
+if (flag === 86) Base = function B86() { 'noinline'; };
+if (flag === 87) Base = function B87() { 'noinline'; };
+if (flag === 88) Base = function B88() { 'noinline'; };
+if (flag === 89) Base = function B89() { 'noinline'; };
+if (flag === 90) Base = function B90() { 'noinline'; };
+if (flag === 91) Base = function B91() { 'noinline'; };
+if (flag === 92) Base = function B92() { 'noinline'; };
+if (flag === 93) Base = function B93() { 'noinline'; };
+if (flag === 94) Base = function B94() { 'noinline'; };
+if (flag === 95) Base = function B95() { 'noinline'; };
+if (flag === 96) Base = function B96() { 'noinline'; };
+if (flag === 97) Base = function B97() { 'noinline'; };
+if (flag === 98) Base = function B98() { 'noinline'; };
+var Slot = (function () {
+  'noinline';
+  function Slot() { 'noinline'; this.slot = 1; }
+  Slot.prototype = Object.create(Base.prototype);
+  return Slot;
+})();
+list.push(function slot_run() { return new Slot().slot(); });
 })();

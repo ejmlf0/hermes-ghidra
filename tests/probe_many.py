@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""members.py 의 한도(MAX_SHARED, MAX_WALK)와 깊은 재귀를 보는 probe_many.js 를 만든다.
+"""members.py 의 한도(MAX_SHARED, MAX_WALK), 깊은 재귀, 인자로 받은 부모의 판정을 보는 probe_many.js 를 만든다.
 
     python probe_many.py > probe_many.js
 
@@ -44,6 +44,44 @@ for kind, count in ("few", 5), ("many", 310):
     shape("var parent = {run: function KIND_children_run() { return this.end(); }};".replace("KIND", kind),
           "list.push(Object.assign({end: function KIND_children_end() { return 5; }}, parent));".replace("KIND", kind),
           lines("list.push(Object.assign({c%: 1}, parent));", count))
-# 다음 함수의 결과를 돌려주는 함수가 길게 이어진다
-shape(lines("function f%() { return f@(); }", 400), "function f400() { return {end: function deep_end() { return 6; }}; }",
+# 다음 함수의 결과를 돌려주는 함수가 길게 이어진다. flow.py 의 MAX_NESTED 보다 길어 따라가다 미뤄 두는 곳이 생긴다
+DEEP = 1100
+shape(lines("function f%() { return f@(); }", DEEP),
+      "function fDEEP() { return {end: function deep_end() { return 6; }}; }".replace("DEEP", str(DEEP)),
       "list.push(function deep_run() { return f0().end(); });")
+
+# ---- Object.create(부모) 의 부모가 하나로 정해지는가 (flow.py 의 _varies) ----
+ANIMALS = """function Cat() { 'noinline'; this.cat = 1; }
+Cat.prototype.KIND = function KIND_cat() { 'noinline'; return 'KIND cat'; };
+function Dog() { 'noinline'; this.dog = 1; }
+Dog.prototype.KIND = function KIND_dog() { 'noinline'; return 'KIND dog'; };"""
+# 한 번만 부르는 함수지만 인자가 둘 중 하나다. 어느 부모인지 모르므로 잇지 않는다
+shape("var flag = globalThis.flag;", ANIMALS.replace("KIND", "either"), """var Either = (function (Super) {
+  'noinline';
+  function Either() { 'noinline'; this.either = 1; }
+  Either.prototype = Object.create(Super.prototype);
+  return Either;
+})(flag ? Cat : Dog);
+list.push(function either_run() { return new Either().either(); });""")
+# 인자를 안쪽 함수가 변수로 받아 쓴다. 부르는 클래스마다 제 부모로 이어진다
+shape(ANIMALS.replace("KIND", "inner"), """function inherit(child, parent) {
+  'noinline';
+  function apply() { 'noinline'; child.prototype = Object.create(parent.prototype); }
+  apply();
+}
+function Lion() { 'noinline'; this.lion = 1; }
+inherit(Lion, Cat);
+function Wolf() { 'noinline'; this.wolf = 1; }
+inherit(Wolf, Dog);
+list.push(function inner_lion_run() { return new Lion().inner(); }, function inner_wolf_run() { return new Wolf().inner(); });""")
+# 부모가 든 변수에 함수가 아주 많이 담긴다. 하나로 정해지지 않으므로 잇지 않는다.
+# 99개는 flow.py 의 MAX_TARGETS 를 딱 넘는 수다 (Base.prototype 값과 변수까지 세어 101). 98개면 이어진다
+shape("var flag = globalThis.flag, Base;",
+      "Base = function B0() { 'noinline'; }; Base.prototype.slot = function slot_base() { 'noinline'; return 'slot'; };",
+      lines("if (flag === @) Base = function B@() { 'noinline'; };", 98), """var Slot = (function () {
+  'noinline';
+  function Slot() { 'noinline'; this.slot = 1; }
+  Slot.prototype = Object.create(Base.prototype);
+  return Slot;
+})();
+list.push(function slot_run() { return new Slot().slot(); });""")

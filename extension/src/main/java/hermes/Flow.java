@@ -25,6 +25,7 @@ final class Flow {
     /** React Native 모듈: factory 함수 id, 의존 모듈 id 들 (모르면 null) */
     record Module(long function, List<Long> deps) { }
     record Field(Tup holder, Object name, List<Long> functions) { }
+    private record Later(Consumer<Tup> action, Tup target) { }
 
     private static final Map<Long, String> MODULE_PARAMS =
         Map.of(2L, "req", 3L, "rdef", 4L, "rall", 5L, "module", 6L, "X", 7L, "deps");
@@ -32,6 +33,7 @@ final class Flow {
     private static final Set<String> NATIVE_TABLES = Set.of("NativeModules", "nativeModuleProxy");
     private static final Set<String> HOLDERS = Set.of("f", "o", "p", "X", "module");     // 속성을 저장할 수 있는 대상
     /** 값 하나가 가질 수 있는 대상 수. 넘는 것은 버린다 (큰 라이브러리의 공용 함수에서 몇백 개씩 모인다) */
+    private static final int MAX_NESTED = 1000;     // 값을 따라가며 겹쳐 들어가는 단계. 넘으면 남은 일을 미뤄 두고 밖에서 이어 한다
     private static final int MAX_TARGETS = 100;
     private static final int MAX_DEPENDENCIES = 10000;      // 손상된 번들의 터무니없는 번호를 막는다
     private static final int MAX_NAME_DEPTH = 6;            // 호출 이름을 만들 때 거슬러 올라가는 단계
@@ -53,6 +55,8 @@ final class Flow {
     private final Map<Tup, Set<Tup>> next = new HashMap<>();
     private final Map<Tup, List<Consumer<Tup>>> watch = new HashMap<>();
     private final List<Tup[]> queue = new ArrayList<>();
+    private final List<Later> later = new ArrayList<>();            // 너무 깊어 미뤄 둔 일
+    private int nested;                                             // 지금 겹친 단계
     private final Set<Tup> seen = new HashSet<>();
     private final Map<Long, List<Tup>> results = new HashMap<>();   // 함수 id -> 돌려주는 값들
 
@@ -173,7 +177,12 @@ final class Flow {
     }
 
     private void run() {
-        while (!queue.isEmpty()) {
+        while (!queue.isEmpty() || !later.isEmpty()) {
+            if (queue.isEmpty()) {
+                Later l = later.remove(later.size() - 1);
+                l.action().accept(l.target());
+                continue;
+            }
             Tup[] x = queue.remove(queue.size() - 1);
             for (Tup dst : copy(next.get(x[0]))) add(dst, x[1]);
             for (Consumer<Tup> action : copy(watch.get(x[0]))) action.accept(x[1]);
@@ -204,7 +213,15 @@ final class Flow {
     /** node 에 대상이 생길 때마다 action 을 부른다. */
     private void on(Tup node, Consumer<Tup> action) {
         watch.computeIfAbsent(node, k -> new ArrayList<>()).add(action);
-        for (Tup t : copy(targets.get(node))) action.accept(t);
+        List<Tup> found = copy(targets.get(node));
+        if (found.isEmpty()) return;
+        if (nested >= MAX_NESTED) {             // 다음 함수의 결과를 돌려주는 함수가 수만 개 이어지면 스택이 모자란다
+            for (int i = found.size() - 1; i >= 0; i--) later.add(new Later(action, found.get(i)));
+            return;
+        }
+        nested++;
+        for (Tup t : found) action.accept(t);
+        nested--;
     }
 
     private Collection<Tup> found(Tup node) { return targets.getOrDefault(node, Set.of()); }

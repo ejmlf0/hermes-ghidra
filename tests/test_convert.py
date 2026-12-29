@@ -276,6 +276,36 @@ class Xref(unittest.TestCase):
             self.assertEqual(ends, {"few_%s_end" % k for k in ("table", "shared", "chain", "parents", "children")}
                              | {"many_children_end", "deep_end"})
 
+    def test_parent_from_argument(self):
+        """Object.create(부모) 의 부모를 인자로 받았을 때. 하나로 정해지지 않으면 잇지 않고, 정해지면 그 부모로만 잇는다."""
+        for meta, _ in self.each("probe_many_v*.hbc"):
+            got = self.linked(meta)
+            self.assertEqual({k: got.get(k, set()) - {"Either", "Lion", "Wolf", "Slot"}
+                              for k in ("either_run", "inner_lion_run", "inner_wolf_run", "slot_run")},
+                             {"either_run": set(), "inner_lion_run": {"inner_cat"}, "inner_wolf_run": {"inner_dog"},
+                              "slot_run": set()})
+
+    def test_long_chain_without_deep_recursion(self):
+        """결과를 돌려주는 함수가 아주 길게 이어져도 스택이 그만큼 깊어지지 않고, 미뤄서 이어 한 결과가 그대로 한 결과와 같다."""
+        path, = glob.glob(os.path.join(HERE, "fixtures", "probe_many_v*.hbc"))
+        hf = HBCFile(path)
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            funcs, codes, _ = hbcconvertghidra.from_hbc(hf, os.path.join(d, "out.hasm"))
+
+        def refs(**limits):
+            with contextlib.ExitStack() as stack:
+                for name, value in limits.items():
+                    module, _, name = name.partition("_")
+                    stack.enter_context(mock.patch.object(sys.modules[module], name, value))
+                copy = json.loads(json.dumps(funcs))
+                return json.dumps([xref.build_refs(hf, copy, codes), copy], sort_keys=True, default=sorted)
+
+        whole = refs(flow_MAX_NESTED=10 ** 9)
+        self.assertEqual(refs(), whole)                         # 사슬이 MAX_NESTED 보다 길어 미뤄 둔 곳이 있다
+        self.assertEqual(refs(flow_MAX_NESTED=20, xref_MAX_DEPTH=1000), whole)
+        with self.assertRaises(RecursionError):                 # 미루지 않으면 이 깊이로는 모자란다
+            refs(flow_MAX_NESTED=10 ** 9, xref_MAX_DEPTH=1000)
+
     def members(self, **links):
         """번들 없이 관계만 채운 Members."""
         m = members.Members.__new__(members.Members)

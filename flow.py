@@ -25,6 +25,7 @@ MODULE_PARAM_NAMES = {1: "global", 2: "require"}
 MAX_DEPENDENCIES = 10000            # 손상된 번들의 터무니없는 번호를 막는다
 MAX_NAME_DEPTH = 6                  # 호출 이름을 만들 때 거슬러 올라가는 단계
 MAX_NAME_LEN = 120
+MAX_NESTED = 1000                   # 값을 따라가며 겹쳐 들어가는 단계. 넘으면 남은 일을 미뤄 두고 밖에서 이어 한다 (긴 호출 사슬)
 MAX_TARGETS = 100                   # 값 하나가 가질 수 있는 대상 수. 넘는 것은 버린다 (큰 라이브러리의 공용 함수에서 몇백 개씩 모인다)
 HOLDERS = ("f", "o", "p", "X", "module")     # 속성을 저장할 수 있는 대상
 
@@ -94,6 +95,7 @@ class Flow:
         self.once = self._called_once()
         self._results = {}              # 함수 id -> 돌려주는 값들
         self._next, self._watch, self._queue, self._seen = {}, {}, [], set()
+        self._later, self._nested = [], 0       # 너무 깊어 미뤄 둔 (action, 대상), 지금 겹친 단계
         for fid in sorted(facts):
             for base, name, vals in facts[fid].stores:
                 self._store(fid, base, name, vals)
@@ -136,11 +138,23 @@ class Flow:
     def _on(self, node, action):
         """node 에 대상이 생길 때마다 action(대상) 을 부른다."""
         self._watch.setdefault(node, []).append(action)
-        for t in list(self.targets.get(node, ())):
+        found = list(self.targets.get(node, ()))
+        if not found:
+            return
+        if self._nested >= MAX_NESTED:          # 다음 함수의 결과를 돌려주는 함수가 수만 개 이어지면 스택이 모자란다
+            self._later.extend((action, t) for t in reversed(found))
+            return
+        self._nested += 1
+        for t in found:
             action(t)
+        self._nested -= 1
 
     def _run(self):
-        while self._queue:
+        while self._queue or self._later:
+            if not self._queue:
+                action, target = self._later.pop()
+                action(target)
+                continue
             node, target = self._queue.pop()
             for dst in list(self._next.get(node, ())):
                 self._add(dst, target)
