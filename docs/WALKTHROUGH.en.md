@@ -17,7 +17,7 @@ Authorization: Bearer demo-token
 {"to":"jiwoo","amount":50000}
 ```
 
-Screens and output are from Ghidra 12.1.4 and version 1.13.0 of the extension. The extension's messages and categories are in Korean, and this page explains the ones you need.
+Screens and output are from Ghidra 12.1.4 and version 1.14.0 of the extension. The extension's messages and categories are in Korean, and this page explains the ones you need.
 
 ## 1. Set up
 
@@ -82,8 +82,8 @@ You have what looks like the signing key, but the key alone is not enough. You a
 
 Start from the function that sends the transfer.
 
-1. In Bookmarks, click the `/transfer` row. The **Decompile** window contains the comment `/* module_480.api.post */`. The request is sent by `post` of the `api` object that module 480 exports.
-2. Press `G` and enter `F4542_module_480` to go to that module. To find a function number, type `module_480` in the bookmark filter. The `requires` line of the comment includes module 481, which holds the key.
+1. In Bookmarks, click the `/transfer` row. The **Decompile** window contains the comments `/* -> F4542_module_480 */` and `/* -> F4549_post */`. The code loads module 480 and sends the request with `post` of the `api` object that the module exports.
+2. Press `G` and enter `F4542_module_480` to go to that module. `F4549_post` opens under the name of another function that shares the same code (`F4152__onLayout`), which is hard to recognize, so start from the module. The `requires` line of the comment includes module 481, which holds the key.
 3. Functions inside a module usually have the numbers right after the module function. The next module is `F4550`, so `F4543` to `F4549` belong to this one. Open **Window → Functions** and type `F454` in the filter. You will see `F4545_setToken`, `F4546_sign` and `F4548_post_body`.
 4. Click `F4546_sign`.
 
@@ -120,7 +120,7 @@ The signature is `HMAC-SHA256(signingSecret, arg1 \n arg2 \n arg3 \n arg4)`. Nex
 
 Look at the caller of `sign`. In the **Listing** window, click the `F4546_sign` label and press `Ctrl+Shift+F`. There are two references. `COMPUTED_CALL` is the call, and clicking it takes you to `F4548_post_body`, which adds `X-Signature` and sends the request.
 
-> **Searching by string:** if you do not know a name, find `X-Signature` or `signingSecret` in **Window → Defined Strings** and press `Ctrl+Shift+F` to see where it is used. Up to 1.13.0 this window did not list strings that share storage with another string, and `signingSecret` in this bundle was one of them.
+> **Searching by string:** if you do not know a name, find `X-Signature` or `signingSecret` in **Window → Defined Strings** and press `Ctrl+Shift+F` to see where it is used. Up to 1.13.0 this window did not list strings that share storage with another string, and both `X-Signature` and `signingSecret` in this bundle were among them.
 
 ```c
                     /* Date.now */

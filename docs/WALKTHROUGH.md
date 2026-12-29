@@ -17,7 +17,7 @@ Authorization: Bearer demo-token
 {"to":"jiwoo","amount":50000}
 ```
 
-화면과 결과는 Ghidra 12.1.4와 확장 1.13.0에서 얻었습니다. Ghidra 화면을 하나씩 익히고 싶다면 더 작은 앱을 다루는 [예제](EXAMPLE.md)를 먼저 보세요.
+화면과 결과는 Ghidra 12.1.4와 확장 1.14.0에서 얻었습니다. Ghidra 화면을 하나씩 익히고 싶다면 더 작은 앱을 다루는 [예제](EXAMPLE.md)를 먼저 보세요.
 
 ## 1. 준비
 
@@ -82,8 +82,8 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
 
 송금 요청을 보내는 함수에서 출발합니다.
 
-1. Bookmarks에서 `/transfer` 줄을 누릅니다. **Decompile** 창에 `/* module_480.api.post */`라는 주석이 있습니다. 요청은 모듈 480이 내보낸 `api`의 `post`가 보낸다는 뜻입니다.
-2. `G`를 누르고 `F4542_module_480`을 입력해 그 모듈로 갑니다. 함수 번호는 북마크 Filter에 `module_480`을 넣어 찾을 수 있습니다. 주석의 `requires`에는 서명 키가 든 모듈 481도 있습니다.
+1. Bookmarks에서 `/transfer` 줄을 누릅니다. **Decompile** 창에 `/* -> F4542_module_480 */`과 `/* -> F4549_post */`라는 주석이 있습니다. 모듈 480을 불러오고, 그 모듈이 내보낸 `api`의 `post`로 요청을 보낸다는 뜻입니다.
+2. `G`를 누르고 `F4542_module_480`을 입력해 그 모듈로 갑니다. `F4549_post`는 같은 코드를 함께 쓰는 다른 함수의 이름(`F4152__onLayout`)으로 열려 알아보기 어려우니 모듈에서 출발합니다. 주석의 `requires`에는 서명 키가 든 모듈 481도 있습니다.
 3. 모듈 안의 함수는 보통 모듈 함수 바로 뒤 번호를 씁니다. 다음 모듈이 `F4550`이니 `F4543`부터 `F4549`까지가 이 모듈입니다. **Window → Functions**의 Filter에 `F454`를 넣으면 `F4545_setToken`, `F4546_sign`, `F4548_post_body`가 보입니다.
 4. `F4546_sign`을 누릅니다.
 
@@ -120,7 +120,7 @@ Format이 `React Native Hermes Bytecode`, Language가 `Hermes:LE:32:v96`으로 �
 
 `sign`을 부르는 쪽을 봅니다. **Listing** 창에서 `F4546_sign` 라벨을 누르고 `Ctrl+Shift+F`를 누르면 참조가 2개 나옵니다. `COMPUTED_CALL`이 호출하는 곳이고, 누르면 `F4548_post_body`로 이동합니다. `X-Signature`를 붙여 요청을 보내는 함수입니다.
 
-> **문자열로 찾을 때:** 이름을 모르면 **Window → Defined Strings**에서 `X-Signature`나 `signingSecret`을 찾아 `Ctrl+Shift+F`로 쓰는 곳을 봅니다. 1.13.0까지는 다른 문자열과 저장 공간을 함께 쓰는 문자열이 이 목록에 나오지 않았고, 이 번들의 `signingSecret`도 그랬습니다.
+> **문자열로 찾을 때:** 이름을 모르면 **Window → Defined Strings**에서 `X-Signature`나 `signingSecret`을 찾아 `Ctrl+Shift+F`로 쓰는 곳을 봅니다. 1.13.0까지는 다른 문자열과 저장 공간을 함께 쓰는 문자열이 이 목록에 나오지 않았고, 이 번들의 `X-Signature`와 `signingSecret`도 그랬습니다.
 
 ```c
                     /* Date.now */
