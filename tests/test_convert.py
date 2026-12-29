@@ -286,7 +286,8 @@ class Xref(unittest.TestCase):
                               "slot_run": set()})
 
     def test_long_chain_without_deep_recursion(self):
-        """결과를 돌려주는 함수가 아주 길게 이어져도 스택이 그만큼 깊어지지 않고, 미뤄서 이어 한 결과가 그대로 한 결과와 같다."""
+        """결과를 돌려주는 함수가 길게 이어져도 스택이 그만큼 깊어지지 않는다. 한도를 낮춰 미루게 해도 이 번들의 결과는 같다.
+        (대상이 MAX_TARGETS 에 걸리는 값이 있으면 미룬 쪽은 남는 대상이 달라질 수 있다. 이 번들에는 그런 값이 없다)"""
         path, = glob.glob(os.path.join(HERE, "fixtures", "probe_many_v*.hbc"))
         hf = HBCFile(path)
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
@@ -300,8 +301,7 @@ class Xref(unittest.TestCase):
                 copy = json.loads(json.dumps(funcs))
                 return json.dumps([xref.build_refs(hf, copy, codes), copy], sort_keys=True, default=sorted)
 
-        whole = refs(flow_MAX_NESTED=10 ** 9)
-        self.assertEqual(refs(), whole)                         # 사슬이 MAX_NESTED 보다 길어 미뤄 둔 곳이 있다
+        whole = refs()                                          # 사슬(400개)이 MAX_NESTED 보다 짧아 미루지 않는다
         self.assertEqual(refs(flow_MAX_NESTED=20, xref_MAX_DEPTH=1000), whole)
         with self.assertRaises(RecursionError):                 # 미루지 않으면 이 깊이로는 모자란다
             refs(flow_MAX_NESTED=10 ** 9, xref_MAX_DEPTH=1000)

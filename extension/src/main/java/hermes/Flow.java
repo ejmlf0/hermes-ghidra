@@ -33,8 +33,9 @@ final class Flow {
     private static final Set<String> NATIVE_TABLES = Set.of("NativeModules", "nativeModuleProxy");
     private static final Set<String> HOLDERS = Set.of("f", "o", "p", "X", "module");     // 속성을 저장할 수 있는 대상
     /** 값 하나가 가질 수 있는 대상 수. 넘는 것은 버린다 (큰 라이브러리의 공용 함수에서 몇백 개씩 모인다) */
-    private static final int MAX_NESTED = 1000;     // 값을 따라가며 겹쳐 들어가는 단계. 넘으면 남은 일을 미뤄 두고 밖에서 이어 한다
     private static final int MAX_TARGETS = 100;
+    /** 값을 따라가며 겹쳐 들어가는 단계. 넘으면 남은 일을 미뤄 두고 밖에서 이어 한다. 파이썬의 flow.MAX_NESTED 와 같아야 한다 */
+    private static final int MAX_NESTED = 10000;
     private static final int MAX_DEPENDENCIES = 10000;      // 손상된 번들의 터무니없는 번호를 막는다
     private static final int MAX_NAME_DEPTH = 6;            // 호출 이름을 만들 때 거슬러 올라가는 단계
     private static final int MAX_NAME_LEN = 120;

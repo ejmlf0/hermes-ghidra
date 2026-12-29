@@ -44,8 +44,8 @@ for kind, count in ("few", 5), ("many", 310):
     shape("var parent = {run: function KIND_children_run() { return this.end(); }};".replace("KIND", kind),
           "list.push(Object.assign({end: function KIND_children_end() { return 5; }}, parent));".replace("KIND", kind),
           lines("list.push(Object.assign({c%: 1}, parent));", count))
-# 다음 함수의 결과를 돌려주는 함수가 길게 이어진다. flow.py 의 MAX_NESTED 보다 길어 따라가다 미뤄 두는 곳이 생긴다
-DEEP = 1100
+# 다음 함수의 결과를 돌려주는 함수가 길게 이어진다
+DEEP = 400
 shape(lines("function f%() { return f@(); }", DEEP),
       "function fDEEP() { return {end: function deep_end() { return 6; }}; }".replace("DEEP", str(DEEP)),
       "list.push(function deep_run() { return f0().end(); });")
