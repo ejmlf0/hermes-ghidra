@@ -1616,3 +1616,142 @@ function f399() { return f400(); }
 function f400() { return {end: function deep_end() { return 6; }}; }
 list.push(function deep_run() { return f0().end(); });
 })();
+(function () {
+var flag = globalThis.flag;
+function Cat() { 'noinline'; this.cat = 1; }
+Cat.prototype.either = function either_cat() { 'noinline'; return 'either cat'; };
+function Dog() { 'noinline'; this.dog = 1; }
+Dog.prototype.either = function either_dog() { 'noinline'; return 'either dog'; };
+var Either = (function (Super) {
+  'noinline';
+  function Either() { 'noinline'; this.either = 1; }
+  Either.prototype = Object.create(Super.prototype);
+  return Either;
+})(flag ? Cat : Dog);
+list.push(function either_run() { return new Either().either(); });
+})();
+(function () {
+function Cat() { 'noinline'; this.cat = 1; }
+Cat.prototype.inner = function inner_cat() { 'noinline'; return 'inner cat'; };
+function Dog() { 'noinline'; this.dog = 1; }
+Dog.prototype.inner = function inner_dog() { 'noinline'; return 'inner dog'; };
+function inherit(child, parent) {
+  'noinline';
+  function apply() { 'noinline'; child.prototype = Object.create(parent.prototype); }
+  apply();
+}
+function Lion() { 'noinline'; this.lion = 1; }
+inherit(Lion, Cat);
+function Wolf() { 'noinline'; this.wolf = 1; }
+inherit(Wolf, Dog);
+list.push(function inner_lion_run() { return new Lion().inner(); }, function inner_wolf_run() { return new Wolf().inner(); });
+})();
+(function () {
+var flag = globalThis.flag, Base;
+Base = function B0() { 'noinline'; }; Base.prototype.slot = function slot_base() { 'noinline'; return 'slot'; };
+if (flag === 1) Base = function B1() { 'noinline'; };
+if (flag === 2) Base = function B2() { 'noinline'; };
+if (flag === 3) Base = function B3() { 'noinline'; };
+if (flag === 4) Base = function B4() { 'noinline'; };
+if (flag === 5) Base = function B5() { 'noinline'; };
+if (flag === 6) Base = function B6() { 'noinline'; };
+if (flag === 7) Base = function B7() { 'noinline'; };
+if (flag === 8) Base = function B8() { 'noinline'; };
+if (flag === 9) Base = function B9() { 'noinline'; };
+if (flag === 10) Base = function B10() { 'noinline'; };
+if (flag === 11) Base = function B11() { 'noinline'; };
+if (flag === 12) Base = function B12() { 'noinline'; };
+if (flag === 13) Base = function B13() { 'noinline'; };
+if (flag === 14) Base = function B14() { 'noinline'; };
+if (flag === 15) Base = function B15() { 'noinline'; };
+if (flag === 16) Base = function B16() { 'noinline'; };
+if (flag === 17) Base = function B17() { 'noinline'; };
+if (flag === 18) Base = function B18() { 'noinline'; };
+if (flag === 19) Base = function B19() { 'noinline'; };
+if (flag === 20) Base = function B20() { 'noinline'; };
+if (flag === 21) Base = function B21() { 'noinline'; };
+if (flag === 22) Base = function B22() { 'noinline'; };
+if (flag === 23) Base = function B23() { 'noinline'; };
+if (flag === 24) Base = function B24() { 'noinline'; };
+if (flag === 25) Base = function B25() { 'noinline'; };
+if (flag === 26) Base = function B26() { 'noinline'; };
+if (flag === 27) Base = function B27() { 'noinline'; };
+if (flag === 28) Base = function B28() { 'noinline'; };
+if (flag === 29) Base = function B29() { 'noinline'; };
+if (flag === 30) Base = function B30() { 'noinline'; };
+if (flag === 31) Base = function B31() { 'noinline'; };
+if (flag === 32) Base = function B32() { 'noinline'; };
+if (flag === 33) Base = function B33() { 'noinline'; };
+if (flag === 34) Base = function B34() { 'noinline'; };
+if (flag === 35) Base = function B35() { 'noinline'; };
+if (flag === 36) Base = function B36() { 'noinline'; };
+if (flag === 37) Base = function B37() { 'noinline'; };
+if (flag === 38) Base = function B38() { 'noinline'; };
+if (flag === 39) Base = function B39() { 'noinline'; };
+if (flag === 40) Base = function B40() { 'noinline'; };
+if (flag === 41) Base = function B41() { 'noinline'; };
+if (flag === 42) Base = function B42() { 'noinline'; };
+if (flag === 43) Base = function B43() { 'noinline'; };
+if (flag === 44) Base = function B44() { 'noinline'; };
+if (flag === 45) Base = function B45() { 'noinline'; };
+if (flag === 46) Base = function B46() { 'noinline'; };
+if (flag === 47) Base = function B47() { 'noinline'; };
+if (flag === 48) Base = function B48() { 'noinline'; };
+if (flag === 49) Base = function B49() { 'noinline'; };
+if (flag === 50) Base = function B50() { 'noinline'; };
+if (flag === 51) Base = function B51() { 'noinline'; };
+if (flag === 52) Base = function B52() { 'noinline'; };
+if (flag === 53) Base = function B53() { 'noinline'; };
+if (flag === 54) Base = function B54() { 'noinline'; };
+if (flag === 55) Base = function B55() { 'noinline'; };
+if (flag === 56) Base = function B56() { 'noinline'; };
+if (flag === 57) Base = function B57() { 'noinline'; };
+if (flag === 58) Base = function B58() { 'noinline'; };
+if (flag === 59) Base = function B59() { 'noinline'; };
+if (flag === 60) Base = function B60() { 'noinline'; };
+if (flag === 61) Base = function B61() { 'noinline'; };
+if (flag === 62) Base = function B62() { 'noinline'; };
+if (flag === 63) Base = function B63() { 'noinline'; };
+if (flag === 64) Base = function B64() { 'noinline'; };
+if (flag === 65) Base = function B65() { 'noinline'; };
+if (flag === 66) Base = function B66() { 'noinline'; };
+if (flag === 67) Base = function B67() { 'noinline'; };
+if (flag === 68) Base = function B68() { 'noinline'; };
+if (flag === 69) Base = function B69() { 'noinline'; };
+if (flag === 70) Base = function B70() { 'noinline'; };
+if (flag === 71) Base = function B71() { 'noinline'; };
+if (flag === 72) Base = function B72() { 'noinline'; };
+if (flag === 73) Base = function B73() { 'noinline'; };
+if (flag === 74) Base = function B74() { 'noinline'; };
+if (flag === 75) Base = function B75() { 'noinline'; };
+if (flag === 76) Base = function B76() { 'noinline'; };
+if (flag === 77) Base = function B77() { 'noinline'; };
+if (flag === 78) Base = function B78() { 'noinline'; };
+if (flag === 79) Base = function B79() { 'noinline'; };
+if (flag === 80) Base = function B80() { 'noinline'; };
+if (flag === 81) Base = function B81() { 'noinline'; };
+if (flag === 82) Base = function B82() { 'noinline'; };
+if (flag === 83) Base = function B83() { 'noinline'; };
+if (flag === 84) Base = function B84() { 'noinline'; };
+if (flag === 85) Base = function B85() { 'noinline'; };
+if (flag === 86) Base = function B86() { 'noinline'; };
+if (flag === 87) Base = function B87() { 'noinline'; };
+if (flag === 88) Base = function B88() { 'noinline'; };
+if (flag === 89) Base = function B89() { 'noinline'; };
+if (flag === 90) Base = function B90() { 'noinline'; };
+if (flag === 91) Base = function B91() { 'noinline'; };
+if (flag === 92) Base = function B92() { 'noinline'; };
+if (flag === 93) Base = function B93() { 'noinline'; };
+if (flag === 94) Base = function B94() { 'noinline'; };
+if (flag === 95) Base = function B95() { 'noinline'; };
+if (flag === 96) Base = function B96() { 'noinline'; };
+if (flag === 97) Base = function B97() { 'noinline'; };
+if (flag === 98) Base = function B98() { 'noinline'; };
+var Slot = (function () {
+  'noinline';
+  function Slot() { 'noinline'; this.slot = 1; }
+  Slot.prototype = Object.create(Base.prototype);
+  return Slot;
+})();
+list.push(function slot_run() { return new Slot().slot(); });
+})();
