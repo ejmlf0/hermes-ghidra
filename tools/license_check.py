@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 POLICY = "tools/license_policy.json"
@@ -29,7 +30,7 @@ ALIASES = {"MIT LICENSE": "MIT", "THE MIT LICENSE": "MIT", "BSD LICENSE": "BSD",
            "APACHE 2.0": "APACHE-2.0", "APACHE LICENSE 2.0": "APACHE-2.0", "APACHE LICENSE, VERSION 2.0": "APACHE-2.0",
            "PYTHON SOFTWARE FOUNDATION LICENSE": "PSF-2.0", "ISC LICENSE (ISCL)": "ISC", "THE UNLICENSE (UNLICENSE)": "UNLICENSE"}
 # 남의 것일 수 있어 출처를 적어야 하는 파일
-FOREIGN = re.compile(r"\.(jar|aar|so|dll|dylib|a|exe|class|dex|apk|ipa|wasm|whl|ttf|otf|woff2?|zip|7z|tgz|gz|bundle|pdf|hwpx?|docx?|xlsx?|pptx?)$", re.I)
+FOREIGN = re.compile(r"\.(jar|aar|so|dll|dylib|a|exe|class|dex|apk|ipa|wasm|whl|ttf|otf|woff2?|zip|7z|tgz|gz|bundle|hbc|pdf|hwpx?|docx?|xlsx?|pptx?)$", re.I)
 OWNER = re.compile(r"ejmlf", re.I)
 COPYRIGHT = re.compile(r"copyright\s*(?:\(c\)|©)?\s*(?:\d{4}[-–, \d]*)\s*(\S.*)", re.I)
 COPYLEFT = re.compile(r"GNU (?:Affero |Lesser |Library )?General Public License|SPDX-License-[I]dentifier:\s*\S*GPL", re.I)
@@ -110,7 +111,19 @@ def lookup(eco, name, version):
     if eco == "pub":
         tags = (fetch(f"https://pub.dev/api/packages/{name}/score") or {}).get("tags", [])
         return " AND ".join(t[8:].upper() for t in tags if t.startswith("license:") and t[8:] not in ("fsf-libre", "osi-approved", "unknown"))
+    if eco == "npm":
+        found = (fetch(f"https://registry.npmjs.org/{urllib.parse.quote(name, safe='@')}/latest") or {}).get("license") or ""
+        found = found if isinstance(found, list) else [found]   # 옛 형식은 객체나 목록
+        return " OR ".join(x.get("type", "") if isinstance(x, dict) else str(x) for x in found)
+    if eco == "gem":
+        # 여러 개면 고를 수 있는 것으로 본다(Ruby OR BSD-2-Clause 가 흔함). update 로 기록할 때 사람이 확인한다
+        return " OR ".join((fetch(f"https://rubygems.org/api/v1/gems/{name}.json") or {}).get("licenses") or [])
     return ""
+
+
+def needs_lookup(eco, version):
+    """배포처에 물어야 라이선스를 아는 것. npm 은 lock 파일이 없어 버전을 모를 때만 묻는다(lock 에는 라이선스가 적혀 있다)."""
+    return eco in ("pypi", "pub", "gem") or (eco == "npm" and not version)
 
 
 def lookup_all(wanted):
@@ -171,6 +184,22 @@ def packages(tree):
                 name = key.rsplit("node_modules/", 1)[-1]
                 direct = key == "node_modules/" + name and (name in root.get("dependencies", {}) or name in root.get("devDependencies", {}))
                 found.append(("npm", name, info.get("version", ""), direct, bool(info.get("dev")), info.get("license") or "", path))
+        elif base == "package.json" and not any("/".join(parts[:i] + ["package-lock.json"]) in tree.files
+                                                for parts in [path.split("/")[:-1]] for i in range(len(parts) + 1)):
+            # lock 파일이 (위 폴더에도) 없으면 직접 쓰는 것만 안다. 라이선스는 배포처에 묻는다
+            try:
+                data = json.loads(tree.text(path) or "{}")
+            except ValueError:
+                data = {}
+            for field, dev in (("dependencies", False), ("devDependencies", True)):
+                listed = data.get(field) if isinstance(data, dict) else None
+                # 내 폴더나 다른 저장소를 가리키는 것은 배포처에 없으니 묻지 않는다
+                found += [("npm", name, "", True, dev, "", path) for name, spec in (listed if isinstance(listed, dict) else {}).items()
+                          if not re.match(r"(file|link|workspace|portal|git|git\+\w+|https?|github):", str(spec))]
+        elif base == "Gemfile":
+            # 빌드 도구(CocoaPods 등)라 고지는 요구하지 않고 라이선스만 본다
+            found += [("gem", name, "", True, True, "", path) for name, rest in re.findall(r"^\s*gem\s+['\"]([\w.-]+)['\"](.*)", tree.text(path), re.M)
+                      if not re.search(r"\b(path|git|github)\s*(:|=>)|:(path|git|github)\s*=>", rest)]
         elif base == "pubspec.lock":
             for name, body in re.findall(r"^  (\w+):\n((?:    .*\n?)+)", tree.text(path), re.M):
                 if "source: git" in body:
@@ -205,6 +234,65 @@ def packages(tree):
     return found
 
 
+IMAGE_END = re.compile(r"(@sha256:[0-9a-f]+|:[\w.-]+)$")
+DOWNLOAD = re.compile(r"https://(?:github\.com/([\w.-]+)/([\w.-]+)/releases/download/|raw\.githubusercontent\.com/([\w.-]+)/([\w.-]+)/|releases\.hashicorp\.com/()([\w.-]+)/)")
+
+
+def image_name(value, defaults=None):
+    """태그와 다이제스트를 뗀 이미지 이름. 변수가 남아 알 수 없으면 빈 문자열."""
+    value = re.sub(r"\$\{(\w+):?-([^}]+)\}", r"\2", value.strip("\"'"))
+    value = re.sub(r"\$\{?(\w+)\}?", lambda m: (defaults or {}).get(m[1], m[0]).strip("\"'"), value)
+    value = re.sub(r"\$\{(\w+):?-([^}]+)\}", r"\2", value)
+    value = re.sub(r":[^/:]*\$[^/]*$", "", value)     # 태그만 변수면 이름은 안다
+    return "" if "$" in value else IMAGE_END.sub("", IMAGE_END.sub("", value))
+
+
+def externals(tree):
+    """내려받아 쓰지만 패키지 목록에 없는 것: [(종류, 이름, 적힌 파일)]. 컨테이너 이미지와 스크립트가 받는 실행 파일.
+    종류 unseen 은 변수 때문에 이름을 알 수 없어 보지 못한 이미지."""
+    found, built = [], set()
+    for path in tree.files:
+        base = path.rsplit("/", 1)[-1]
+        if re.search(r"(^|/)tests?/", path):
+            continue
+        if base.startswith("Dockerfile"):
+            text = tree.text(path)
+            defaults, stages = dict(re.findall(r"^ARG\s+(\w+)=(\S+)", text, re.M)), set()
+            used = re.findall(r"^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", text, re.M | re.I)
+            used += [(x, "") for x in re.findall(r"^COPY\s+(?:--\S+\s+)*--from=(\S+)", text, re.M | re.I) if not x.isdigit()]
+            for image, alias in used:
+                name = image_name(image, defaults)
+                if name.lower() not in stages and name != "scratch":
+                    found.append(("image", name, path) if name else ("unseen", image, path))
+                if alias:
+                    stages.add(alias.lower())
+        elif re.fullmatch(r"(docker-)?compose[\w.-]*\.ya?ml", base):
+            lines = tree.text(path).splitlines()
+            for i, line in enumerate(lines):
+                m = re.match(r"^(\s+)image:\s*(\S+)", line)
+                if not m:
+                    continue
+                # 같은 서비스에 build 가 있으면 직접 만드는 이미지다
+                block = []
+                for step in (-1, 1):
+                    j = i + step
+                    while 0 <= j < len(lines) and (not lines[j].strip() or lines[j].lstrip().startswith("#") or
+                                                   len(lines[j]) - len(lines[j].lstrip()) >= len(m[1])):
+                        block.append(lines[j])
+                        j += step
+                name = image_name(m[2])
+                if any(re.match(m[1] + r"build:", x) for x in block):
+                    built.add(name)
+                else:
+                    found.append(("image", name, path) if name else ("unseen", m[2], path))
+        if base.startswith("Dockerfile") or re.search(r"\.(sh|command|ps1|bat|py)$", base):
+            for owner, repo, owner2, repo2, _, tool in DOWNLOAD.findall(tree.text(path)):
+                if not OWNER.search(owner or owner2):
+                    found.append(("download", repo or repo2 or tool, path))
+    # 한 compose 파일에서 만든 이미지를 다른 파일이 이름으로만 쓰기도 한다
+    return sorted({x for x in found if x[0] != "image" or x[1] not in built})
+
+
 def key_of(eco, name):
     return f"{eco}:{re.sub(r'[-_.]+', '-', name).lower() if eco == 'pypi' else name}"
 
@@ -215,6 +303,17 @@ def check(tree, policy, slug, online):
     notice_file = policy.get("notice", "THIRD_PARTY_NOTICES.md")
     notice = tree.text(notice_file)
     plain = re.sub(r"[-_. ]+", "-", notice).lower()
+    # `owner/app-*` 처럼 적은 묶음 표기. `*` 하나처럼 무엇이든 맞는 것은 받지 않는다
+    globs = [g.lower() for g in re.findall(r"`([^`\s]*\*[^`\s]*)`", notice) if len(re.sub(r"[^a-z0-9]", "", g.lower())) >= 4]
+
+    def named(name, image=False):
+        """고지에 이름이 있는가. 패키지는 이름 전체(@scope/name 포함)가, 이미지와 내려받는 파일은 마지막 마디나 전체 이름이나 묶음 표기가 있으면 된다."""
+        last = re.split(r"[:/]", name)[-1] if image else name.split(":")[-1]
+        if re.search(r"(?<![a-z0-9])" + re.escape(re.sub(r"[-_.]+", "-", last).lower()) + r"(?![a-z0-9])", plain):
+            return True
+        return image and (("/" in name and name.lower() in notice.lower()) or any(fnmatch.fnmatch(name.lower(), g) for g in globs))
+    # notice_needs_name: lock 파일 경로만 적어서는 안 되고 직접 쓰는 패키지의 이름이 있어야 한다
+    by_path = not policy.get("notice_needs_name")
     recorded, exceptions = policy.get("packages", {}), policy.get("exceptions", {})
 
     if not re.search(r"licen[sc]e", tree.text("LICENSE"), re.I):
@@ -222,7 +321,7 @@ def check(tree, policy, slug, online):
 
     # 기록에 없는 것만 (online 이면 전부) 한꺼번에 조회한다
     wanted = {(eco, name, version) for eco, name, version, *_ in packages(tree)
-              if eco in ("pypi", "pub") and key_of(eco, name) not in exceptions and (online or key_of(eco, name) not in recorded)}
+              if needs_lookup(eco, version) and key_of(eco, name) not in exceptions and (online or key_of(eco, name) not in recorded)}
     looked = lookup_all(wanted)
     seen = set()
     for eco, name, version, direct, dev, listed, where in packages(tree):
@@ -245,9 +344,14 @@ def check(tree, policy, slug, online):
                 notes.append(f"새 패키지 {name}: {lic}. tools/license_check.py update 로 기록")
         # 직접 쓰는 패키지는 이름이나 그 목록 파일의 경로가 고지에 있어야 한다
         manifest = where.replace("package-lock.json", "package.json")
-        if direct and not dev and where not in notice and manifest not in notice and \
-                not re.search(r"(?<![a-z0-9])" + re.escape(re.sub(r"[-_.]+", "-", name.split(":")[-1]).lower()) + r"(?![a-z0-9])", plain):
+        if direct and not dev and not (by_path and (where in notice or manifest in notice)) and not named(name):
             problems.append((f"notice:{key}", f"{name}: {notice_file} 에 고지가 없음 ({where})"))
+    for kind, name, where in externals(tree):
+        if kind == "unseen":
+            notes.append(f"{where}: 이미지 이름이 변수라 보지 못함 ({name})")
+        elif f"{kind}:{name}" not in exceptions and not named(name, image=True):
+            what = "컨테이너 이미지" if kind == "image" else "내려받는 파일"
+            problems.append((f"notice:{kind}:{name}", f"{name}: {what}인데 {notice_file} 에 고지가 없음 ({where})"))
 
     declared = policy.get("third_party_files", {})
     for path, sha in sorted(set(tree.history)):
@@ -279,21 +383,28 @@ def check(tree, policy, slug, online):
         except (OSError, ValueError) as e:
             notes.append(f"{slug} 가 비공개인지 확인하지 못함 ({e})")
 
-    need = policy.get("release_needs")
-    if online and need and slug:
+    needs = policy.get("release_needs") or []
+    needs = [needs] if isinstance(needs, dict) else needs
+    if online and needs and slug:
         p = subprocess.run(["gh", "api", f"repos/{slug}/releases?per_page=100"], capture_output=True, text=True)
         if p.returncode:
             notes.append(f"Release 를 확인하지 못함: {p.stderr.strip()[:200]}")
         for rel in json.loads(p.stdout) if p.returncode == 0 else []:
             assets = [x["name"] for x in rel["assets"]]
-            if any(fnmatch.fnmatch(x, need["for"]) for x in assets) and need["file"] not in assets:
-                problems.append((f"release:{rel['tag_name']}", f"Release {rel['tag_name']}: 고지 파일 {need['file']} 이 없음"))
+            for need in needs:
+                if not any(fnmatch.fnmatch(x, need["for"]) for x in assets):
+                    continue
+                # files 는 이름이나 묶음 표기(*). 예전 형식인 file 하나도 받는다
+                for want in need.get("files") or [need["file"]]:
+                    if not any(fnmatch.fnmatch(x, want) for x in assets):
+                        # 예전 형식(file 하나)은 known 과 매일 점검의 기록이 쓰는 식별자를 그대로 둔다
+                        problems.append((f"release:{rel['tag_name']}" + ("" if "file" in need else f":{want}"), f"Release {rel['tag_name']}: {need['for']} 과 함께 올릴 {want} 이 없음"))
     return problems, notes
 
 
 def update(tree, policy):
     have = {**policy.get("packages", {}), **policy.get("exceptions", {})}
-    looked = lookup_all({(e, n, v) for e, n, v, *_ in packages(tree) if e in ("pypi", "pub") and key_of(e, n) not in have})
+    looked = lookup_all({(e, n, v) for e, n, v, *_ in packages(tree) if needs_lookup(e, v) and key_of(e, n) not in have})
     found = {key_of(e, n): lic for (e, n, _), lic in looked.items()}
     for key, lic in found.items():
         print(f"{key}: {lic or '알 수 없음, 직접 확인 필요'}" + ("" if isinstance(lic, str) and allowed(lic) else "  <- 기록하지 않음"))
