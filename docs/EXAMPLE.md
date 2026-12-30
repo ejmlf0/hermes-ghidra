@@ -90,7 +90,7 @@ Language 옆 `...`을 눌러 `hermes`로 검색하면 설치된 버전이 나옵
 
 ![Language 선택](images/06a_import_language.png)
 
-**Options...**에서 Base Address `0`, Length가 파일 크기 전체(데모는 `0xccd` = 3,277바이트)인지 확인합니다.
+**Options...** 버튼을 눌러 Base Address `0`, Length가 파일 크기 전체(데모는 `0xccd` = 3,277바이트)인지 확인합니다.
 
 ![임포트 설정](images/06b_import_dialog.png) ![임포트 옵션](images/06c_import_options.png)
 
