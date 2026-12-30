@@ -4,7 +4,7 @@
       "license": "MIT",
       "name": "facebook/hermes"
     },
-    "tests/fixtures/*.hbc": {
+    "tests/fixtures/probe*_v*.hbc": {
       "license": "MIT",
       "name": "tests/fixtures"
     }

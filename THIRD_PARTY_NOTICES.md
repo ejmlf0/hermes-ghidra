@@ -53,5 +53,5 @@ SOFTWARE.
 |---|---|---|
 | [hermes-dec](https://github.com/P1sec/hermes-dec) (`hbc-decompiler`) | AGPL-3.0-or-later | **선택 사항.** 사용자가 따로 설치하고 `--hermes-dec-js`를 준 경우에만 변환기가 별도 프로그램(명령줄)으로 실행해 `out.js`를 만듭니다. 코드를 가져오거나(import) 저장소에 포함하지 않으며, 없어도 모든 기능이 동작합니다. 개발 중에는 `hbc.py`의 결과를 교차 검증하는 데에만 썼습니다. |
 | [Ghidra](https://github.com/NationalSecurityAgency/ghidra) | Apache-2.0 | 임포터 스크립트가 Ghidra 스크립트 API를 씁니다. JSON 파싱에 쓰는 Gson은 Ghidra에 포함된 것을 씁니다. |
-| [Hermes 컴파일러](https://github.com/facebook/hermes) (`hermesc`) | MIT | 데모 번들을 만들 때만 썼습니다. 저장소에 포함하지 않습니다. |
+| [Hermes 컴파일러](https://github.com/facebook/hermes) (`hermesc`) | MIT | 데모 번들과 테스트 번들(`tests/fixtures/`)을 만들 때만 썼습니다. 저장소에 포함하지 않습니다. |
 | React Native, React, `@babel/core`, `@react-native/babel-preset`, `@react-native/metro-config` (`examples/shop_app/package.json`) | MIT | 따라 하기 예제(`examples/shop_app`)를 빌드할 때 npm 이 내려받습니다. 저장소에 포함하지 않습니다. |
