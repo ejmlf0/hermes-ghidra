@@ -3,7 +3,17 @@
     "processor/hermes_opcodes.json": {
       "license": "MIT",
       "name": "facebook/hermes"
+    },
+    "tests/fixtures/*.hbc": {
+      "license": "MIT",
+      "name": "tests/fixtures"
     }
   },
-  "packages": {}
+  "packages": {
+    "npm:@babel/core": "MIT",
+    "npm:@react-native/babel-preset": "MIT",
+    "npm:@react-native/metro-config": "MIT",
+    "npm:react": "MIT",
+    "npm:react-native": "MIT"
+  }
 }
